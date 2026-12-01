@@ -6,7 +6,8 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Console::{
     FreeConsole, GetConsoleMode, GetConsoleWindow, GetStdHandle, SetConsoleMode,
     SetConsoleOutputCP, SetConsoleTitleA, CONSOLE_MODE, DISABLE_NEWLINE_AUTO_RETURN,
-    ENABLE_QUICK_EDIT_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_OUTPUT_HANDLE,
+    ENABLE_EXTENDED_FLAGS, ENABLE_QUICK_EDIT_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+    STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
@@ -21,9 +22,24 @@ pub fn init() {
             if !handle.is_invalid() {
                 let mut mode = CONSOLE_MODE(0);
                 if GetConsoleMode(handle, &mut mode).is_ok() {
-                    mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN;
-                    mode &= !ENABLE_QUICK_EDIT_MODE;
-                    let _ = SetConsoleMode(handle, mode);
+                    let new_mode = CONSOLE_MODE(
+                        mode.0
+                            | ENABLE_VIRTUAL_TERMINAL_PROCESSING.0
+                            | DISABLE_NEWLINE_AUTO_RETURN.0,
+                    );
+                    let _ = SetConsoleMode(handle, new_mode);
+                }
+            }
+        }
+
+        if let Ok(in_handle) = GetStdHandle(STD_INPUT_HANDLE) {
+            if !in_handle.is_invalid() {
+                let mut in_mode = CONSOLE_MODE(0);
+                if GetConsoleMode(in_handle, &mut in_mode).is_ok() {
+                    let new_in_mode = CONSOLE_MODE(
+                        (in_mode.0 & !ENABLE_QUICK_EDIT_MODE.0) | ENABLE_EXTENDED_FLAGS.0,
+                    );
+                    let _ = SetConsoleMode(in_handle, new_in_mode);
                 }
             }
         }
@@ -52,7 +68,7 @@ pub fn free_console() {
         let console = GetConsoleWindow();
         if !console.0.is_null() {
             let _ = FreeConsole();
-            let _ = PostMessageW(console, WM_CLOSE, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(console), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
 }

@@ -94,6 +94,26 @@ pub fn resolve_rip_relative(
     usize::try_from(target).ok()
 }
 
+/// Resolves a RIP-relative target as an absolute address using `chunk_base`,
+/// properly supporting negative displacements that cross before the start of a scanned chunk.
+pub fn resolve_rip_relative_abs(
+    chunk_base: usize,
+    haystack: &[u8],
+    match_offset: usize,
+    disp_offset: usize,
+    instr_len: usize,
+) -> Option<usize> {
+    let start = match_offset.checked_add(disp_offset)?;
+    let end = start.checked_add(4)?;
+    let bytes: [u8; 4] = haystack.get(start..end)?.try_into().ok()?;
+    let disp = i32::from_le_bytes(bytes) as i64;
+    let next_rip = chunk_base
+        .checked_add(match_offset)?
+        .checked_add(instr_len)?;
+    let abs = (next_rip as i128).checked_add(disp as i128)?;
+    usize::try_from(abs).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +130,25 @@ mod tests {
         let resolved = resolve_rip_relative(&buf, idx, 3, 7).expect("valid rip target");
         // match=2, instr_len=7, disp=0x10 => 2 + 7 + 16 = 25
         assert_eq!(resolved, 25);
+    }
+
+    #[test]
+    fn negative_rip_displacement_across_chunk_boundary() {
+        let mut buf = [0u8; 32];
+        // At offset 4: 48 8B 05 00 E0 FF FF (-0x2000)
+        buf[4] = 0x48;
+        buf[5] = 0x8B;
+        buf[6] = 0x05;
+        buf[7..11].copy_from_slice(&(-0x2000i32).to_le_bytes());
+
+        let pat = parse_ida_pattern("48 8B 05 ?? ?? ?? ??").unwrap();
+        let idx = scan_bytes(&buf, &pat).unwrap();
+        assert_eq!(idx, 4);
+        assert_eq!(resolve_rip_relative(&buf, idx, 3, 7), None);
+        assert_eq!(
+            resolve_rip_relative_abs(0x10_0000, &buf, idx, 3, 7),
+            Some(0x10_0000 + 4 + 7 - 0x2000)
+        );
     }
 
     #[test]

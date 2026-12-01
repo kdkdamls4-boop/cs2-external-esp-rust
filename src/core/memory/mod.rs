@@ -18,7 +18,7 @@ use windows::Win32::System::ProcessStatus::{
     EnumProcessModulesEx, GetModuleInformation, LIST_MODULES_64BIT, MODULEINFO,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
+    OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
@@ -32,17 +32,8 @@ type NtReadVirtualMemoryFn = unsafe extern "system" fn(
     number_of_bytes_read: *mut usize,
 ) -> i32;
 
-type NtWriteVirtualMemoryFn = unsafe extern "system" fn(
-    process_handle: HANDLE,
-    base_address: *mut c_void,
-    buffer: *const c_void,
-    number_of_bytes_to_write: usize,
-    number_of_bytes_written: *mut usize,
-) -> i32;
-
 struct NtFunctions {
     read_virtual_memory: NtReadVirtualMemoryFn,
-    write_virtual_memory: NtWriteVirtualMemoryFn,
 }
 
 static NT_FUNCTIONS: OnceLock<Option<NtFunctions>> = OnceLock::new();
@@ -52,10 +43,11 @@ fn nt_functions() -> Option<&'static NtFunctions> {
         .get_or_init(|| unsafe {
             let ntdll = GetModuleHandleA(PCSTR(b"ntdll.dll\0".as_ptr())).ok()?;
             let read_proc = GetProcAddress(ntdll, PCSTR(b"NtReadVirtualMemory\0".as_ptr()))?;
-            let write_proc = GetProcAddress(ntdll, PCSTR(b"NtWriteVirtualMemory\0".as_ptr()))?;
             Some(NtFunctions {
-                read_virtual_memory: std::mem::transmute::<_, NtReadVirtualMemoryFn>(read_proc),
-                write_virtual_memory: std::mem::transmute::<_, NtWriteVirtualMemoryFn>(write_proc),
+                read_virtual_memory: std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    NtReadVirtualMemoryFn,
+                >(read_proc),
             })
         })
         .as_ref()
@@ -103,7 +95,7 @@ impl SafeHwnd {
 
     #[inline]
     pub fn is_valid_window(self) -> bool {
-        !self.is_null() && unsafe { IsWindow(self.as_hwnd()).as_bool() }
+        !self.is_null() && unsafe { IsWindow(Some(self.as_hwnd())).as_bool() }
     }
 }
 
@@ -124,10 +116,7 @@ impl Process {
     pub fn attach(process_name: &str) -> Result<Self, AttachError> {
         let pid = find_process_id_by_name(process_name).ok_or(AttachError::NotFound)?;
 
-        let mut access = PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_READ;
-        if cfg!(debug_assertions) {
-            access |= PROCESS_VM_WRITE;
-        }
+        let access = PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_READ;
 
         let handle = unsafe { OpenProcess(access, false, pid) }
             .map_err(|_| AttachError::InsufficientPermissions(pid))?;
@@ -249,30 +238,6 @@ impl Process {
             }
         }
         Some(out)
-    }
-
-    pub fn write_pod<T: Pod>(&self, address: usize, val: T) -> bool {
-        if address == 0 {
-            return false;
-        }
-        let Some(handle) = self.raw_handle() else {
-            return false;
-        };
-        let Some(nt) = nt_functions() else {
-            return false;
-        };
-        let bytes = bytemuck::bytes_of(&val);
-        let mut written: usize = 0;
-        let status = unsafe {
-            (nt.write_virtual_memory)(
-                handle,
-                address as *mut c_void,
-                bytes.as_ptr() as *const c_void,
-                bytes.len(),
-                &mut written,
-            )
-        };
-        status >= 0 && written == bytes.len()
     }
 
     /// Enumerates committed, readable memory regions inside `[start, end)`.

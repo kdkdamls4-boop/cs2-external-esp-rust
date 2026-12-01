@@ -14,6 +14,7 @@ use crate::core::engine::types::ViewMatrix;
 #[cfg(windows)]
 use crate::core::memory::Process;
 
+#[cfg(windows)]
 const MAX_CLIENTS: usize = 64;
 
 #[derive(Debug, Default, Clone)]

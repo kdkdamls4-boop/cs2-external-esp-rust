@@ -146,7 +146,6 @@ impl EspState {
         dt: f32,
     ) {
         let lerp_t = (dt * 14.0).clamp(0.05, 1.0);
-        let mono_font = FontId::new(12.0, FontFamily::Monospace);
 
         if cfg.esp.health {
             let target_hp = (player.health.clamp(0, 100) as f32) / 100.0;
@@ -181,7 +180,7 @@ impl EspState {
                     egui::pos2((x_left + x_right) * 0.5, bottom.y - filled_h),
                     Align2::CENTER_CENTER,
                     player.health.to_string(),
-                    mono_font.clone(),
+                    FontId::new(12.0, FontFamily::Monospace),
                     Color32::WHITE,
                 );
             }
@@ -492,8 +491,8 @@ fn render_player_tracer(
             vy /= len;
         }
         let margin = 10.0;
-        let x = (screen.x * 0.5 + vx * screen.x * 0.5).clamp(margin, screen.x - margin);
-        let y = (screen.y * 0.5 - vy * screen.y * 0.5).clamp(margin, screen.y - margin);
+        let x = (screen.x * 0.5 + vx * screen.x * 0.5).clamp(margin, (screen.x - margin).max(margin));
+        let y = (screen.y * 0.5 - vy * screen.y * 0.5).clamp(margin, (screen.y - margin).max(margin));
         Vec2::new(x, y)
     };
 

@@ -3,15 +3,15 @@ use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::slice;
 
-use bytemuck::{Pod, Zeroable};
 use egui::epaint::{ImageData, Primitive, Vertex};
 use egui::{ClippedPrimitive, TextureFilter, TextureId, TextureOptions, TexturesDelta};
 use windows::core::PCSTR;
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
-    ID3DBlob, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
-    D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_11_0,
+    ID3DBlob, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D11_SRV_DIMENSION_TEXTURE2D,
+    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_0,
+    D3D_FEATURE_LEVEL_11_0,
 };
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDeviceAndSwapChain, ID3D11BlendState, ID3D11Buffer, ID3D11Device,
@@ -29,7 +29,6 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT,
 };
-use windows::Win32::Graphics::Direct3D::D3D11_SRV_DIMENSION_TEXTURE2D;
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R32_UINT,
     DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_MODE_DESC, DXGI_RATIONAL,
@@ -80,7 +79,8 @@ float4 ps_main(PsInput input) : SV_TARGET {
 "#;
 
 #[repr(C)]
-#[derive(Copy, Clone, Pod, Zeroable)]
+#[derive(Copy, Clone)]
+#[allow(dead_code)]
 struct ScreenConstants {
     screen_size: [f32; 2],
     _pad: [f32; 2],
@@ -89,9 +89,6 @@ struct ScreenConstants {
 struct GpuTexture {
     texture: ID3D11Texture2D,
     srv: ID3D11ShaderResourceView,
-    width: usize,
-    height: usize,
-    pixels: Vec<u8>,
     linear_filter: bool,
 }
 
@@ -578,29 +575,30 @@ impl Dx11Renderer {
         id: TextureId,
         delta: egui::epaint::ImageDelta,
     ) -> anyhow::Result<()> {
-        let ImageData::Color(image) = delta.image;
-        let w = image.width();
-        let h = image.height();
-        let mut src_bytes = Vec::with_capacity(w * h * 4);
-        for px in &image.pixels {
-            src_bytes.extend_from_slice(&px.to_array());
-        }
+        let (w, h, src_bytes) = match delta.image {
+            ImageData::Color(image) => {
+                let w = image.width();
+                let h = image.height();
+                let mut bytes = Vec::with_capacity(w * h * 4);
+                for px in &image.pixels {
+                    bytes.extend_from_slice(&px.to_array());
+                }
+                (w, h, bytes)
+            }
+            ImageData::Font(image) => {
+                let w = image.width();
+                let h = image.height();
+                let mut bytes = Vec::with_capacity(w * h * 4);
+                for px in image.srgba_pixels(None) {
+                    bytes.extend_from_slice(&px.to_array());
+                }
+                (w, h, bytes)
+            }
+        };
         let linear_filter = is_linear(delta.options);
 
         if let Some(pos) = delta.pos {
             if let Some(existing) = self.textures.get_mut(&id) {
-                for row in 0..h {
-                    let dst_y = pos[1] + row;
-                    if dst_y >= existing.height {
-                        continue;
-                    }
-                    let dst_start = (dst_y * existing.width + pos[0]) * 4;
-                    let copy_w = w.min(existing.width.saturating_sub(pos[0])) * 4;
-                    let src_start = row * w * 4;
-                    existing.pixels[dst_start..dst_start + copy_w]
-                        .copy_from_slice(&src_bytes[src_start..src_start + copy_w]);
-                }
-
                 let dst_box = D3D11_BOX {
                     left: pos[0] as u32,
                     top: pos[1] as u32,
@@ -674,9 +672,6 @@ impl Dx11Renderer {
             GpuTexture {
                 texture,
                 srv,
-                width: w,
-                height: h,
-                pixels: src_bytes,
                 linear_filter,
             },
         );

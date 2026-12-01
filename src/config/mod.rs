@@ -479,7 +479,10 @@ mod tests {
         assert!(value.get("utils").is_some());
         assert!(value.get("settings").is_none());
         assert!(value["esp"].get("box").is_some());
-        assert_eq!(value["esp"]["colors"]["box_team"], serde_json::json!([0.0, 1.0, 0.29, 0.5]));
+        assert_eq!(
+            value["esp"]["colors"]["box_team"],
+            serde_json::json!([0.0f32, 1.0f32, 0.29f32, 0.5f32])
+        );
         assert_eq!(value["world"]["radar"]["pos"], serde_json::json!([10.0, 10.0]));
     }
 }

@@ -1,4 +1,6 @@
-use crate::core::engine::weapons::{weapon_icons, weapon_info};
+use crate::core::engine::weapons::weapon_icons;
+#[cfg(windows)]
+use crate::core::engine::weapons::weapon_info;
 #[cfg(windows)]
 use crate::core::memory::Process;
 #[cfg(windows)]

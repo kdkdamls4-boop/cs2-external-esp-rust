@@ -42,13 +42,13 @@ fn scan_module_signatures(
                         continue;
                     }
                     if let Some(m) = pattern::scan_bytes(slice, &spec.pattern) {
-                        if let Some(target_in_slice) = pattern::resolve_rip_relative(
+                        if let Some(abs_target) = pattern::resolve_rip_relative_abs(
+                            addr,
                             slice,
                             m,
                             spec.disp_offset,
                             spec.instr_len,
                         ) {
-                            let abs_target = addr + target_in_slice;
                             if let Some(rva) = abs_target.checked_sub(module.base) {
                                 results[idx] = Some(rva);
                                 remaining -= 1;

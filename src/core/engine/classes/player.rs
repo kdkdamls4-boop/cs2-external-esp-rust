@@ -148,10 +148,9 @@ impl Player {
         let team = process
             .read_pod::<u8>(pawn + offsets::pawn::m_iTeamNum)
             .unwrap_or(0);
-        if team < 2 || team > 3 {
+        if !(2..=3).contains(&team) {
             warn!(
-                "Invalid player team ({}) for entity index ({}); game structures may have changed",
-                team, index
+                "Invalid player team ({team}) for entity index ({index}); game structures may have changed"
             );
             return None;
         }

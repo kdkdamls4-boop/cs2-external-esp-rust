@@ -4,9 +4,9 @@ use serde::Deserialize;
 use tracing::{info, warn};
 
 pub const CURRENT_VERSION: i32 = 122;
-pub const REPO_URL: &str = "https://github.com/kdkdamls4-boop/cs2-external-esp-rust";
+pub const REPO_URL: &str = "https://github.com/kdkdamls4-boop/cs2-external-esp";
 pub const STATUS_URL: &str =
-    "https://raw.githubusercontent.com/kdkdamls4-boop/cs2-external-esp-rust/main/.github/status.json";
+    "https://raw.githubusercontent.com/kdkdamls4-boop/cs2-external-esp/main/.github/status.json";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct StatusVersion {
@@ -51,7 +51,7 @@ pub fn fetch_status() -> anyhow::Result<Status> {
         .timeout_global(Some(Duration::from_secs(10)))
         .https_only(true)
         .max_redirects(3)
-        .user_agent("cs2-external-esp-rust/2.0")
+        .user_agent("cs2-external-esp/2.0")
         .build();
     let agent = config.new_agent();
 
@@ -64,13 +64,13 @@ pub fn fetch_status() -> anyhow::Result<Status> {
         warn!("This application is \"Out Of Date\", and might not work as expected");
     } else if status.version_current > CURRENT_VERSION {
         warn!(
-            "Newer version available: current={}, remote={}",
-            CURRENT_VERSION, status.version_current
+            "Newer version available: current={CURRENT_VERSION}, remote={}",
+            status.version_current
         );
     } else if status.version_current != CURRENT_VERSION {
         warn!(
-            "Version mismatch detected: current={}, remote={}",
-            CURRENT_VERSION, status.version_current
+            "Version mismatch detected: current={CURRENT_VERSION}, remote={}",
+            status.version_current
         );
     }
 
@@ -90,12 +90,12 @@ pub fn confirm_if_risky(status: &Status) -> bool {
     let (title, body) = if status.is_unsafe {
         (
             "Unsafe | Warning",
-            "This application has been marked as \"Unsafe\" to use, its not recommended to proceed.\nDo you want to continue?\n\nRepository: https://github.com/kdkdamls4-boop/cs2-external-esp-rust",
+            "This application has been marked as \"Unsafe\" to use, its not recommended to proceed.\nDo you want to continue?\n\nRepository: https://github.com/kdkdamls4-boop/cs2-external-esp",
         )
     } else if CURRENT_VERSION < status.version_minimum {
         (
             "Out Of Date | Warning",
-            "This application is \"out-of-date\", and might not work as expected.\nDo you want to continue?\n\nRepository: https://github.com/kdkdamls4-boop/cs2-external-esp-rust",
+            "This application is \"out-of-date\", and might not work as expected.\nDo you want to continue?\n\nRepository: https://github.com/kdkdamls4-boop/cs2-external-esp",
         )
     } else {
         return true;

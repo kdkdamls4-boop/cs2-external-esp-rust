@@ -104,7 +104,8 @@ impl OverlaysState {
             egui::pos2(screen.x - margin, margin + galley.size().y + pad_y * 2.0),
         );
 
-        let visuals = &ctx.style().visuals;
+        let style = ctx.style();
+        let visuals = &style.visuals;
         painter.rect_filled(rect, CornerRadius::same(8), visuals.window_fill.gamma_multiply(0.8));
         painter.rect_stroke(
             rect,
@@ -588,7 +589,8 @@ impl OverlaysState {
         };
 
         let rect = Rect::from_min_size(egui::pos2(rx, ry), egui::vec2(width, height));
-        let visuals = &ctx.style().visuals;
+        let style = ctx.style();
+        let visuals = &style.visuals;
 
         painter.rect_filled(
             rect,

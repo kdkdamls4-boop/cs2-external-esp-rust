@@ -4,7 +4,7 @@ version = "2.0.0"
 edition = "2021"
 license = "CC-BY-NC-4.0"
 description = "External CS2 overlay rewritten in Rust (non-commercial fork of IMXNOOBX/cs2-external-esp)"
-repository = "https://github.com/IMXNOOBX/cs2-external-esp"
+repository = "https://github.com/kdkdamls4-boop/cs2-external-esp"
 
 [lib]
 name = "cs2_external_esp"
@@ -34,6 +34,7 @@ windows = { version = "0.58", features = [
     "Win32_System_Console",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
