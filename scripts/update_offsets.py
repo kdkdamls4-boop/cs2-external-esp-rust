@@ -5,8 +5,7 @@ import urllib.request
 
 CLIENT_DLL_URL = "https://raw.githubusercontent.com/a2x/cs2-dumper/main/output/client_dll.json"
 INFO_URL = "https://raw.githubusercontent.com/a2x/cs2-dumper/main/output/info.json"
-OFFSETS_PATH = "src/core/offsets/Offsets.hpp"
-DUMPER_PATH = "src/core/offsets/Dumper.cpp"
+OFFSETS_PATH = "src/core/offsets/mod.rs"
 
 FIELD_MAP = {
     ("controller", "m_iPing"): "CCSPlayerController",
@@ -46,19 +45,22 @@ FIELD_MAP = {
     ("bomb", "m_nBombSite"): "C_PlantedC4",
     ("bomb", "m_vecAbsOrigin"): "CGameSceneNode",
     ("bone", "m_modelState"): "CSkeletonInstance",
-    ("observerServices", "m_iObserverMode"): "CPlayer_ObserverServices",
-    ("observerServices", "m_hObserverTarget"): "CPlayer_ObserverServices",
+    ("observer_services", "m_iObserverMode"): "CPlayer_ObserverServices",
+    ("observer_services", "m_hObserverTarget"): "CPlayer_ObserverServices",
 }
+
 
 def fetch_classes():
     with urllib.request.urlopen(CLIENT_DLL_URL, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return data["client.dll"]["classes"]
 
+
 def fetch_build_number():
     with urllib.request.urlopen(INFO_URL, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return data["build_number"]
+
 
 def resolve_offset(classes, class_name, field_name):
     seen = set()
@@ -73,17 +75,18 @@ def resolve_offset(classes, class_name, field_name):
         current = entry.get("parent")
     return None
 
+
 def update_offsets_file(classes, build_number):
     with open(OFFSETS_PATH, "r", encoding="utf-8") as f:
         lines = f.readlines()
 
-    namespace_stack = []
+    mod_stack = []
     line_pattern = re.compile(
-        r'^(\s*constexpr\s+std::ptrdiff_t\s+)(\w+)(\s*=\s*)0x([0-9A-Fa-f]+)(\s*;.*)$'
+        r"^(\s*pub\s+const\s+)(\w+)(\s*:\s*usize\s*=\s*)0x([0-9A-Fa-f]+)(\s*;.*)$"
     )
-    namespace_open_pattern = re.compile(r'^\s*namespace\s+(\w+)\s*\{')
+    mod_open_pattern = re.compile(r"^\s*pub\s+mod\s+(\w+)\s*\{")
     build_pattern = re.compile(
-        r'^(\s*constexpr\s+int\s+dumpedBuildNumber\s*=\s*)(\d+)(\s*;.*)$'
+        r"^(\s*pub\s+const\s+DUMPED_BUILD_NUMBER\s*:\s*i32\s*=\s*)(\d+)(\s*;.*)$"
     )
 
     changed = []
@@ -99,22 +102,22 @@ def update_offsets_file(classes, build_number):
                 lines[i] = f"{b.group(1)}{build_number}{b.group(3)}\n"
             continue
 
-        ns_match = namespace_open_pattern.match(line)
-        if ns_match:
-            namespace_stack.append(ns_match.group(1))
+        mod_match = mod_open_pattern.match(line)
+        if mod_match:
+            mod_stack.append(mod_match.group(1))
             continue
 
-        if namespace_stack and re.match(r'^\s*\}', line):
-            namespace_stack.pop()
+        if mod_stack and re.match(r"^\s*\}", line):
+            mod_stack.pop()
             continue
 
         m = line_pattern.match(line)
-        if not m or not namespace_stack:
+        if not m or not mod_stack:
             continue
 
-        namespace = namespace_stack[-1]
+        mod_name = mod_stack[-1]
         field_name = m.group(2)
-        key = (namespace, field_name)
+        key = (mod_name, field_name)
 
         if key not in FIELD_MAP:
             continue
@@ -123,18 +126,19 @@ def update_offsets_file(classes, build_number):
         new_value = resolve_offset(classes, class_name, field_name)
 
         if new_value is None:
-            unresolved.append((namespace, field_name, class_name))
+            unresolved.append((mod_name, field_name, class_name))
             continue
 
         old_value = int(m.group(4), 16)
         if new_value != old_value:
-            changed.append((namespace, field_name, old_value, new_value))
+            changed.append((mod_name, field_name, old_value, new_value))
             lines[i] = f"{m.group(1)}{field_name}{m.group(3)}0x{new_value:X}{m.group(5)}\n"
 
     with open(OFFSETS_PATH, "w", encoding="utf-8") as f:
         f.writelines(lines)
 
     return changed, unresolved, build_changed
+
 
 def main():
     classes = fetch_classes()
@@ -148,15 +152,15 @@ def main():
 
     if changed:
         print(f"Updated {len(changed)} offset(s):")
-        for namespace, field_name, old_value, new_value in changed:
-            print(f"  {namespace}::{field_name}  0x{old_value:X} -> 0x{new_value:X}")
+        for mod_name, field_name, old_value, new_value in changed:
+            print(f"  {mod_name}::{field_name}  0x{old_value:X} -> 0x{new_value:X}")
     else:
         print("No offsets needed updating.")
 
     if unresolved:
         print(f"Could not resolve {len(unresolved)} mapped field(s):")
-        for namespace, field_name, class_name in unresolved:
-            print(f"  {namespace}::{field_name} (class {class_name})")
+        for mod_name, field_name, class_name in unresolved:
+            print(f"  {mod_name}::{field_name} (class {class_name})")
 
 
 if __name__ == "__main__":

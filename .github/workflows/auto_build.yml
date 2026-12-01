@@ -5,36 +5,43 @@ on:
   push:
     branches:
       - main
-      # - cs2-recode
-      # - auto-build # testing
     paths:
-      - '**/*.sln'
-      - '**/*.cpp'
-      - '**/*.hpp'
-      - '**/*.c'
-      - '**/*.h'
+      - '**/*.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'assets/**'
 
 jobs:
   build:
     runs-on: windows-latest
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        submodules: recursive
-        fetch-depth: 0
-    - name: Set up MSBuild
-      uses: microsoft/setup-msbuild@v1
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-    - name: Build solution
-      env:
-        VCPKG_ROOT: ${{ env.VCPKG_ROOT }}
-      run: msbuild cs2-external-esp.sln /p:Configuration=Release
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
 
-    - name: Upload build artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: build-artifacts
-        path: |
-          x64/Release/*
+      - name: Run unit tests
+        run: cargo test --lib
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+
+      - name: Build release binary
+        run: cargo build --release --target x86_64-pc-windows-msvc
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts
+          path: |
+            target/x86_64-pc-windows-msvc/release/cs2-external-esp.exe
