@@ -191,3 +191,13 @@ pub fn weapon_info(item_index: i16) -> (&'static str, &'static str) {
         _ => ("unknown", ic::UNKNOWN),
     }
 }
+
+/// Weapon item definition indexes offered by the in-menu skin selector.
+///
+/// This is a convenience list; `weapon_info` remains the source of truth for
+/// names and icons and also handles every other index.
+pub const WEAPON_INDICES: &[i16] = &[
+    1, 2, 3, 4, 7, 8, 9, 10, 11, 13, 14, 16, 17, 19, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+    35, 36, 38, 39, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 55, 59, 60, 61, 63, 64, 80, 500,
+    503, 505, 506, 507, 508, 509, 512, 514, 515, 516, 517, 518, 519, 520, 521, 522, 523, 525, 526,
+];

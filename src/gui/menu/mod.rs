@@ -1,24 +1,32 @@
 use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Id, LayerId, Rect, Stroke, Ui};
 
-use crate::config::{Config, ConfigStore, ThemePreset};
+use crate::config::{Config, ConfigStore, DEFAULT_PANIC_KEY, ThemePreset};
 use crate::core::engine::types::Color;
-use crate::core::engine::weapons::ui_icons;
+use crate::core::engine::weapons::{ui_icons, weapon_info, WEAPON_INDICES};
 use crate::gui::theme::ThemeManager;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum MenuTab {
     Player,
+    Skins,
     World,
     Settings,
     Profiles,
 }
 
 impl MenuTab {
-    const ALL: [MenuTab; 4] = [MenuTab::Player, MenuTab::World, MenuTab::Settings, MenuTab::Profiles];
+    const ALL: [MenuTab; 5] = [
+        MenuTab::Player,
+        MenuTab::Skins,
+        MenuTab::World,
+        MenuTab::Settings,
+        MenuTab::Profiles,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             MenuTab::Player => "Player",
+            MenuTab::Skins => "Skins",
             MenuTab::World => "World",
             MenuTab::Settings => "Settings",
             MenuTab::Profiles => "Profiles",
@@ -28,6 +36,7 @@ impl MenuTab {
     fn icon(self) -> &'static str {
         match self {
             MenuTab::Player => ui_icons::PERSON,
+            MenuTab::Skins => "",
             MenuTab::World => ui_icons::GLOBE,
             MenuTab::Settings => ui_icons::SETTINGS,
             MenuTab::Profiles => ui_icons::PEOPLE,
@@ -43,6 +52,8 @@ pub struct MenuState {
     export_path: String,
     import_path: String,
     import_profile_name: String,
+    skin_weapon_index: i16,
+    skin_name: String,
 }
 
 impl Default for MenuState {
@@ -61,6 +72,8 @@ impl MenuState {
             export_path: String::new(),
             import_path: String::new(),
             import_profile_name: String::new(),
+            skin_weapon_index: 7,
+            skin_name: String::new(),
         }
     }
 
@@ -164,7 +177,7 @@ impl MenuState {
                             }
                         }
 
-                        ui.add_space(140.0);
+                        ui.add_space(120.0);
                         ui.horizontal(|ui| {
                             ui.add_space(10.0);
                             ui.hyperlink_to(ui_icons::DISCORD, "https://discord.gg/pRew8ZDkyp");
@@ -187,6 +200,7 @@ impl MenuState {
                             ui.set_min_width(440.0);
                             match self.active_tab {
                                 MenuTab::Player => changed |= render_player_tab(ui, &mut cfg),
+                                MenuTab::Skins => changed |= render_skins_tab(ui, &mut cfg, self),
                                 MenuTab::World => changed |= render_world_tab(ui, &mut cfg),
                                 MenuTab::Settings => {
                                     changed |= render_settings_tab(ui, &mut cfg, theme);
@@ -372,6 +386,10 @@ fn render_player_tab(ui: &mut Ui, cfg: &mut Config) -> bool {
         changed |= cols[1].checkbox(&mut cfg.esp.flags.money, "Money").changed();
         changed |= cols[1]
             .checkbox(&mut cfg.esp.flags.weapon, "Weapon")
+            .changed();
+        changed |= cols[1]
+            .checkbox(&mut cfg.esp.flags.skin, "Skin")
+            .on_hover_text("Show the skin label assigned in the Skins tab.")
             .changed();
         changed |= cols[1].checkbox(&mut cfg.esp.flags.ammo, "Ammo").changed();
         changed |= cols[1].checkbox(&mut cfg.esp.flags.ping, "Ping").changed();
@@ -700,6 +718,80 @@ fn render_profiles_tab(ui: &mut Ui, store: &ConfigStore, state: &mut MenuState) 
             }
         }
     });
+
+    changed
+}
+
+fn render_skins_tab(ui: &mut Ui, cfg: &mut Config, state: &mut MenuState) -> bool {
+    let mut changed = false;
+
+    ui.heading("Weapon Skins");
+    ui.separator();
+    ui.label("Assign a skin label to a weapon. The ESP shows the label and colors the weapon icon.");
+    ui.label(
+        "Note: this only changes the overlay's ESP rendering. It does not change weapon models in the game.",
+    );
+
+    ui.add_space(8.0);
+
+    let selected_name = weapon_info(state.skin_weapon_index).0.to_string();
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("skin_weapon_combo")
+            .selected_text(selected_name)
+            .show_ui(ui, |ui| {
+                for &idx in WEAPON_INDICES {
+                    ui.selectable_value(&mut state.skin_weapon_index, idx, weapon_info(idx).0);
+                }
+            });
+        ui.text_edit_singleline(&mut state.skin_name);
+        if ui.button("Apply").clicked() {
+            let skin = state.skin_name.trim();
+            if !skin.is_empty() {
+                cfg.esp.skins.weapon_overrides.insert(state.skin_weapon_index, skin.to_string());
+                cfg.esp.flags.skin = true;
+                state.skin_name.clear();
+                changed = true;
+            }
+        }
+    });
+
+    ui.add_space(8.0);
+
+    ui.horizontal(|ui| {
+        ui.label("Assigned skins:");
+        if ui.button("Clear all").clicked() {
+            cfg.esp.skins.clear();
+            changed = true;
+        }
+    });
+
+    let mut overrides: Vec<(i16, String)> = cfg
+        .esp
+        .skins
+        .weapon_overrides
+        .iter()
+        .map(|(idx, skin)| (*idx, skin.clone()))
+        .collect();
+    overrides.sort_by_key(|(idx, _)| *idx);
+
+    if overrides.is_empty() {
+        ui.label("No skin overrides assigned.");
+    } else {
+        for (idx, skin) in overrides {
+            let name = weapon_info(idx).0;
+            ui.horizontal(|ui| {
+                ui.label(format!("{name} ({idx})"));
+                ui.label(skin);
+                if ui.button("Remove").clicked() {
+                    cfg.esp.skins.remove(idx);
+                    changed = true;
+                }
+            });
+        }
+    }
+
+    ui.add_space(6.0);
+    ui.label("Profiles save these overrides together with the rest of the configuration.");
 
     changed
 }

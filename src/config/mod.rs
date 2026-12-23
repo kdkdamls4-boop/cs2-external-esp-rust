@@ -41,6 +41,35 @@ impl ThemePreset {
     }
 }
 
+/// Per-weapon skin labels shown by the ESP overlay.
+///
+/// The key is the CS2 `m_iItemDefinitionIndex`; the value is the label displayed
+/// instead of the base weapon name. The overlay cannot modify in-game weapon
+/// models, this only changes its own ESP drawing.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinConfig {
+    /// Maps a weapon item definition index to its skin label.
+    pub weapon_overrides: HashMap<i16, String>,
+}
+
+impl SkinConfig {
+    /// Returns the skin label assigned to `item_index`, if any.
+    pub fn skin_for(&self, item_index: i16) -> Option<&str> {
+        self.weapon_overrides.get(&item_index).map(String::as_str)
+    }
+
+    /// Removes the skin override for `item_index`.
+    pub fn remove(&mut self, item_index: i16) {
+        self.weapon_overrides.remove(&item_index);
+    }
+
+    /// Removes all skin overrides.
+    pub fn clear(&mut self) {
+        self.weapon_overrides.clear();
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -83,6 +112,7 @@ pub struct EspConfig {
     pub flags: EspFlagsConfig,
     pub colors: EspColorsConfig,
     pub style: EspStyleConfig,
+    pub skins: SkinConfig,
 }
 
 impl Default for EspConfig {
@@ -102,6 +132,7 @@ impl Default for EspConfig {
             flags: EspFlagsConfig::default(),
             colors: EspColorsConfig::default(),
             style: EspStyleConfig::default(),
+            skins: SkinConfig::default(),
         }
     }
 }
@@ -112,6 +143,7 @@ pub struct EspFlagsConfig {
     pub name: bool,
     pub ping: bool,
     pub weapon: bool,
+    pub skin: bool,
     pub ammo: bool,
     pub reloading: bool,
     pub defusing: bool,
@@ -127,6 +159,7 @@ impl Default for EspFlagsConfig {
             name: true,
             ping: false,
             weapon: false,
+            skin: true,
             ammo: false,
             reloading: false,
             defusing: false,
@@ -397,12 +430,20 @@ pub struct ConfigStore {
 
 impl ConfigStore {
     pub fn new(configs_dir: impl Into<PathBuf>, profiles: HashMap<String, Config>, active: String) -> Self {
-        Self {
-            profiles: Arc::new(RwLock::new(profiles)),
-            active_profile: Arc::new(RwLock::new(active)),
-            configs_dir: configs_dir.into(),
-        }
+    let configs_dir = configs_dir.into();
+
+    // Ensure the directory holding profile files exists so any instance can
+    // persist profiles immediately (e.g. stores created via `ConfigStore::new`).
+    if let Err(err) = fs::create_dir_all(&configs_dir) {
+        warn!("Failed to create configs directory '{}': {err}", configs_dir.display());
     }
+
+    Self {
+        profiles: Arc::new(RwLock::new(profiles)),
+        active_profile: Arc::new(RwLock::new(active)),
+        configs_dir,
+    }
+}
 
     pub fn load_or_create(path: impl AsRef<Path>) -> Self {
         let path_ref = path.as_ref();
@@ -845,5 +886,54 @@ mod tests {
         assert_eq!(store.unique_profile_name("beta"), "beta");
         assert_eq!(store.unique_profile_name("alpha"), "alpha (1)");
         assert_eq!(store.unique_profile_name("alpha"), "alpha (1)");
+    }
+
+    #[test]
+    fn skin_config_defaults_to_no_overrides() {
+        let skins = SkinConfig::default();
+        assert!(skins.weapon_overrides.is_empty());
+        assert_eq!(skins.skin_for(7), None);
+    }
+
+    #[test]
+    fn skin_config_assign_remove_and_clear() {
+        let mut skins = SkinConfig::default();
+        skins.weapon_overrides.insert(7, "Fire Serpent".to_string());
+
+        assert_eq!(skins.skin_for(7), Some("Fire Serpent"));
+        assert_eq!(skins.skin_for(16), None);
+
+        skins.remove(7);
+        assert_eq!(skins.skin_for(7), None);
+
+        skins.weapon_overrides.insert(16, "Anubis".to_string());
+        skins.clear();
+        assert!(skins.weapon_overrides.is_empty());
+    }
+
+    #[test]
+    fn skin_overrides_roundtrip_through_json() {
+        let mut cfg = Config::default();
+        cfg.esp.skins.weapon_overrides.insert(7, "Fire Serpent".to_string());
+
+        let json = serde_json::to_string_pretty(&cfg).unwrap();
+        let parsed: Config = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(parsed.esp.skins.skin_for(7), Some("Fire Serpent"));
+        assert!(parsed.esp.flags.skin);
+    }
+
+    #[test]
+    fn legacy_config_without_skins_field_defaults_to_empty() {
+        let json = r#"{
+            "enabled": true,
+            "esp": { "box": true },
+            "world": {},
+            "utils": {}
+        }"#;
+
+        let cfg: Config = serde_json::from_str(json).unwrap();
+        assert!(cfg.esp.skins.weapon_overrides.is_empty());
+        assert!(cfg.esp.flags.skin);
     }
 }

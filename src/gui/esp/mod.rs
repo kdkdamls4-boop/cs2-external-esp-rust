@@ -230,6 +230,27 @@ impl EspState {
     }
 }
 
+const SKIN_COLORS: [Color32; 8] = [
+    Color32::from_rgb(232, 61, 61),
+    Color32::from_rgb(232, 148, 61),
+    Color32::from_rgb(232, 214, 61),
+    Color32::from_rgb(94, 200, 99),
+    Color32::from_rgb(61, 178, 232),
+    Color32::from_rgb(128, 94, 232),
+    Color32::from_rgb(232, 94, 190),
+    Color32::from_rgb(94, 224, 214),
+];
+
+/// Derives a stable accent color for a skin label.
+fn skin_color(skin: &str) -> Color32 {
+    let mut hash: u32 = 2166136261;
+    for byte in skin.bytes() {
+        hash ^= byte as u32;
+        hash = hash.wrapping_mul(16777619);
+    }
+    SKIN_COLORS[(hash % SKIN_COLORS.len() as u32) as usize]
+}
+
 fn render_player_flags(
     painter: &Painter,
     cfg: &Config,
@@ -261,7 +282,7 @@ fn render_player_flags(
 
     if cfg.esp.flags.ammo && player.weapon.ammo != -1 {
         painter.text(
-            egui::pos2(center_x, bottom.y + 24.0),
+            egui::pos2(center_x, bottom.y + 8.0),
             Align2::CENTER_TOP,
             player.weapon.ammo.to_string(),
             mono_font.clone(),
@@ -289,7 +310,7 @@ fn render_player_flags(
             egui::pos2(flag_x, top.y + y_offset),
             Align2::LEFT_TOP,
             format!("{}ms", player.ping),
-            mono_font,
+            mono_font.clone(),
             Color32::WHITE,
         );
         y_offset += step;
@@ -360,14 +381,34 @@ fn render_player_flags(
         );
     }
 
-    if cfg.esp.flags.weapon {
-        painter.text(
-            egui::pos2(center_x, bottom.y + 8.0),
-            Align2::CENTER_TOP,
-            player.weapon.icon,
-            weapon_icon_font.clone(),
-            Color32::WHITE,
-        );
+    let skin = cfg.esp.skins.skin_for(player.weapon.item_index);
+    let show_icon = cfg.esp.flags.weapon;
+    let show_name = cfg.esp.flags.skin && skin.is_some();
+
+    if show_icon || show_name {
+        let icon_y = bottom.y + 24.0;
+        let name_y = icon_y + 20.0;
+        let color = skin.map(|skin| skin_color(skin)).unwrap_or(Color32::WHITE);
+
+        if show_icon {
+            painter.text(
+                egui::pos2(center_x, icon_y),
+                Align2::CENTER_TOP,
+                player.weapon.icon,
+                weapon_icon_font.clone(),
+                color,
+            );
+        }
+
+        if show_name {
+            painter.text(
+                egui::pos2(center_x, name_y),
+                Align2::CENTER_TOP,
+                skin.unwrap(),
+                mono_font.clone(),
+                color,
+            );
+        }
     }
 
     if (cfg.esp.flags.has_c4 && player.has_c4) || force {
