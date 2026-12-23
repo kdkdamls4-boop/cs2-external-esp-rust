@@ -95,7 +95,7 @@ impl SafeHwnd {
 
     #[inline]
     pub fn is_valid_window(self) -> bool {
-        !self.is_null() && unsafe { IsWindow(Some(self.as_hwnd())).as_bool() }
+        !self.is_null() && unsafe { IsWindow(self.as_hwnd()).as_bool() }
     }
 }
 
@@ -265,8 +265,10 @@ impl Process {
             let reg_start = mbi.BaseAddress as usize;
             let reg_end = reg_start.saturating_add(mbi.RegionSize).min(end);
             let readable = mbi.State == MEM_COMMIT
-                && (mbi.Protect & PAGE_NOACCESS) == windows::Win32::System::Memory::PAGE_PROTECTION_FLAGS(0)
-                && (mbi.Protect & PAGE_GUARD) == windows::Win32::System::Memory::PAGE_PROTECTION_FLAGS(0);
+                && (mbi.Protect & PAGE_NOACCESS)
+                    == windows::Win32::System::Memory::PAGE_PROTECTION_FLAGS(0)
+                && (mbi.Protect & PAGE_GUARD)
+                    == windows::Win32::System::Memory::PAGE_PROTECTION_FLAGS(0);
 
             if readable && reg_end > cur {
                 regions.push((cur, reg_end - cur));

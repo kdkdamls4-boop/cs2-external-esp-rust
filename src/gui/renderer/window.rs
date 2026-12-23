@@ -95,7 +95,7 @@ impl OverlayWindow {
                 height as i32,
                 None,
                 None,
-                Some(hinstance),
+                hinstance,
                 None,
             )?
         };
@@ -234,7 +234,7 @@ impl OverlayWindow {
         unsafe {
             let _ = SetWindowPos(
                 self.hwnd,
-                Some(HWND_TOPMOST),
+                HWND_TOPMOST,
                 top_left.x,
                 top_left.y,
                 w,
@@ -254,7 +254,7 @@ impl Drop for OverlayWindow {
             if !self.hwnd.0.is_null() {
                 let _ = DestroyWindow(self.hwnd);
             }
-            let _ = UnregisterClassW(PCWSTR(self.class_name.as_ptr()), Some(self.hinstance));
+            let _ = UnregisterClassW(PCWSTR(self.class_name.as_ptr()), self.hinstance);
         }
         WINDOW_STATE.with(|slot| {
             *slot.borrow_mut() = None;

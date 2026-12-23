@@ -73,7 +73,16 @@ impl OverlaysState {
         self.render_spectator_list(ctx, store, cfg, snapshot, is_menu_open);
         self.render_speed_chart(ctx, &painter, store, cfg, snapshot, is_menu_open, dt);
         self.render_radar(ctx, &painter, store, cfg, snapshot, matrix, is_menu_open);
-        self.render_bomb(ctx, &painter, store, cfg, snapshot, matrix, screen, is_menu_open);
+        self.render_bomb(
+            ctx,
+            &painter,
+            store,
+            cfg,
+            snapshot,
+            matrix,
+            screen,
+            is_menu_open,
+        );
     }
 
     fn render_watermark(
@@ -106,11 +115,15 @@ impl OverlaysState {
 
         let style = ctx.style();
         let visuals = &style.visuals;
-        painter.rect_filled(rect, CornerRadius::same(8), visuals.window_fill.gamma_multiply(0.8));
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(8),
+            visuals.window_fill.gamma_multiply(0.8),
+        );
         painter.rect_stroke(
             rect,
             CornerRadius::same(8),
-            Stroke::new(1.0, visuals.window_stroke.color.gamma_multiply(0.8)),
+            Stroke::new(1.0_f32, visuals.window_stroke.color.gamma_multiply(0.8)),
             StrokeKind::Inside,
         );
         painter.galley(
@@ -132,10 +145,18 @@ impl OverlaysState {
         let padding = 10.0;
         let max_width = (menu_rect.width() - padding * 2.0).max(80.0);
         let font = FontId::new(12.0, FontFamily::Monospace);
-        let galley = painter.layout(status.notice.clone(), font.clone(), Color32::WHITE, max_width);
+        let galley = painter.layout(
+            status.notice.clone(),
+            font.clone(),
+            Color32::WHITE,
+            max_width,
+        );
 
         let rect = Rect::from_min_max(
-            egui::pos2(menu_rect.min.x, menu_rect.min.y - margin - padding * 2.0 - galley.size().y - 16.0),
+            egui::pos2(
+                menu_rect.min.x,
+                menu_rect.min.y - margin - padding * 2.0 - galley.size().y - 16.0,
+            ),
             egui::pos2(menu_rect.max.x, menu_rect.min.y - margin),
         );
 
@@ -147,7 +168,7 @@ impl OverlaysState {
         painter.rect_stroke(
             rect,
             CornerRadius::same(10),
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(100, 100, 100, 200)),
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(100, 100, 100, 200)),
             StrokeKind::Inside,
         );
         painter.text(
@@ -273,7 +294,10 @@ impl OverlaysState {
                 .default_pos(pos.to_pos2())
                 .default_size(size.to_egui_vec2())
                 .collapsible(false)
-                .frame(egui::Frame::window(&ctx.style()).fill(Color32::from_rgba_unmultiplied(15, 15, 15, 80)))
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .fill(Color32::from_rgba_unmultiplied(15, 15, 15, 80)),
+                )
                 .show(ctx, |ui| {
                     ui.allocate_space(ui.available_size());
                 });
@@ -331,7 +355,10 @@ impl OverlaysState {
             points.push(egui::pos2(x, y));
         }
 
-        painter.add(egui::Shape::line(points, Stroke::new(1.2, Color32::WHITE)));
+        painter.add(egui::Shape::line(
+            points,
+            Stroke::new(1.2_f32, Color32::WHITE),
+        ));
         painter.text(
             egui::pos2(pos.x + size.x * 0.5, pos.y + size.y - 4.0),
             Align2::CENTER_BOTTOM,
@@ -399,19 +426,25 @@ impl OverlaysState {
         painter.rect_stroke(
             rect,
             CornerRadius::same(6),
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(80, 80, 80, 100)),
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(80, 80, 80, 100)),
             StrokeKind::Inside,
         );
 
-        let grid_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(50, 50, 50, 120));
+        let grid_stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(50, 50, 50, 120));
         painter.circle_stroke(egui::pos2(cx, cy), radius * 0.333, grid_stroke);
         painter.circle_stroke(egui::pos2(cx, cy), radius * 0.666, grid_stroke);
         painter.line_segment(
-            [egui::pos2(pos.x + 4.0, cy), egui::pos2(pos.x + size.x - 4.0, cy)],
+            [
+                egui::pos2(pos.x + 4.0, cy),
+                egui::pos2(pos.x + size.x - 4.0, cy),
+            ],
             grid_stroke,
         );
         painter.line_segment(
-            [egui::pos2(cx, pos.y + 4.0), egui::pos2(cx, pos.y + size.y - 4.0)],
+            [
+                egui::pos2(cx, pos.y + 4.0),
+                egui::pos2(cx, pos.y + size.y - 4.0),
+            ],
             grid_stroke,
         );
 
@@ -463,7 +496,7 @@ impl OverlaysState {
             painter.circle_stroke(
                 egui::pos2(sx, sy),
                 4.0,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 180)),
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 180)),
             );
         }
 
@@ -471,7 +504,7 @@ impl OverlaysState {
         painter.circle_stroke(
             egui::pos2(cx, cy),
             5.0,
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 180)),
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 180)),
         );
         painter.text(
             egui::pos2(pos.x + 6.0, pos.y + 4.0),
@@ -503,7 +536,11 @@ impl OverlaysState {
 
         let duration_str = format!(
             "{:.1}s",
-            if bomb.is_planted { bomb.time_left } else { 40.0 }
+            if bomb.is_planted {
+                bomb.time_left
+            } else {
+                40.0
+            }
         );
         let site_str = if !bomb.is_planted {
             "A"
@@ -539,7 +576,13 @@ impl OverlaysState {
         let content_w = icon_galley.size().x + gap + text_galley.size().x;
         let content_h = icon_galley.size().y.max(text_galley.size().y);
         let width = content_w + padding * 2.0;
-        let height = content_h + padding * 2.0 + if cfg.world.bomb.timer { bar_height + 2.0 } else { 0.0 };
+        let height = content_h
+            + padding * 2.0
+            + if cfg.world.bomb.timer {
+                bar_height + 2.0
+            } else {
+                0.0
+            };
 
         let mut hud_pos = cfg.world.bomb.pos;
         if is_menu_open {
@@ -600,7 +643,7 @@ impl OverlaysState {
         painter.rect_stroke(
             rect,
             CornerRadius::same(4),
-            Stroke::new(1.0, visuals.window_stroke.color),
+            Stroke::new(1.0_f32, visuals.window_stroke.color),
             StrokeKind::Inside,
         );
 
@@ -617,7 +660,11 @@ impl OverlaysState {
         painter.galley(text_pos, text_galley, visuals.text_color());
 
         if cfg.world.bomb.timer {
-            let time_left = if bomb.is_planted { bomb.time_left } else { 40.0 };
+            let time_left = if bomb.is_planted {
+                bomb.time_left
+            } else {
+                40.0
+            };
             let progress = (time_left / 40.0).clamp(0.0, 1.0);
             let urgent = Color32::from_rgb(255, 70, 50);
             let safe = Color32::from_rgb(230, 180, 0);
@@ -674,7 +721,7 @@ fn render_esp_status(painter: &Painter, menu_rect: Rect) {
     painter.rect_stroke(
         rect,
         CornerRadius::same(10),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(100, 100, 100, 200)),
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(100, 100, 100, 200)),
         StrokeKind::Inside,
     );
     painter.galley(
@@ -717,8 +764,14 @@ fn render_debug_window(painter: &Painter, cfg: &Config, snapshot: &Snapshot, scr
     let pad = 10.0;
 
     let rect = Rect::from_min_max(
-        egui::pos2(margin, screen.y - galley.size().y - 20.0 - margin - pad * 2.0),
-        egui::pos2(margin + galley.size().x + pad * 2.0, screen.y - 20.0 - margin),
+        egui::pos2(
+            margin,
+            screen.y - galley.size().y - 20.0 - margin - pad * 2.0,
+        ),
+        egui::pos2(
+            margin + galley.size().x + pad * 2.0,
+            screen.y - 20.0 - margin,
+        ),
     );
     painter.rect_filled(
         rect,
@@ -728,7 +781,7 @@ fn render_debug_window(painter: &Painter, cfg: &Config, snapshot: &Snapshot, scr
     painter.rect_stroke(
         rect,
         CornerRadius::same(10),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(100, 100, 100, 200)),
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(100, 100, 100, 200)),
         StrokeKind::Inside,
     );
     painter.galley(

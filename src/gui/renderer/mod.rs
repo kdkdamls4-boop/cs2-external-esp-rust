@@ -9,9 +9,7 @@ use std::time::Instant;
 use egui::{FontData, FontDefinitions, FontFamily};
 use tracing::{debug, info};
 use windows::Win32::Foundation::RECT;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_END, VK_HOME, VK_INSERT, VK_RSHIFT,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_END, VK_INSERT, VK_RSHIFT};
 use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 
 use crate::config::ConfigStore;
@@ -49,7 +47,11 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn init(config: ConfigStore, engine: &Engine, updater_status: Option<Status>) -> anyhow::Result<Self> {
+    pub fn init(
+        config: ConfigStore,
+        engine: &Engine,
+        updater_status: Option<Status>,
+    ) -> anyhow::Result<Self> {
         let window = OverlayWindow::spawn()?;
         let dx11 = Dx11Renderer::new(window.hwnd, window.width, window.height)?;
 
@@ -95,7 +97,9 @@ impl Renderer {
     pub fn run(&mut self, engine: &Engine) -> anyhow::Result<()> {
         loop {
             let now = Instant::now();
-            let dt = (now - self.last_frame_time).as_secs_f32().clamp(0.0001, 0.1);
+            let dt = (now - self.last_frame_time)
+                .as_secs_f32()
+                .clamp(0.0001, 0.1);
             self.last_frame_time = now;
 
             let (should_run, pending_resize, raw_input) = self.window.poll_messages();
@@ -321,9 +325,10 @@ fn install_fonts(ctx: &egui::Context) {
         .or_default()
         .push("weapon_icons".to_owned());
 
-    fonts
-        .families
-        .insert(FontFamily::Name("icons".into()), vec!["ui_icons".to_owned()]);
+    fonts.families.insert(
+        FontFamily::Name("icons".into()),
+        vec!["ui_icons".to_owned()],
+    );
     fonts.families.insert(
         FontFamily::Name("weapons".into()),
         vec!["weapon_icons".to_owned()],

@@ -385,8 +385,11 @@ impl Dx11Renderer {
                 self.context
                     .VSSetConstantBuffers(0, Some(&[Some(self.constant_buffer.clone())]));
                 self.context.PSSetShader(&self.pixel_shader, None);
-                self.context
-                    .OMSetBlendState(&self.blend_state, Some(&[0.0, 0.0, 0.0, 0.0]), u32::MAX);
+                self.context.OMSetBlendState(
+                    &self.blend_state,
+                    Some(&[0.0, 0.0, 0.0, 0.0]),
+                    u32::MAX,
+                );
                 self.context.RSSetState(&self.rasterizer_state);
             }
 
@@ -477,10 +480,14 @@ impl Dx11Renderer {
 
             let stride = size_of::<Vertex>() as u32;
             let offset = 0u32;
-            self.context
-                .IASetVertexBuffers(0, 1, Some(&Some(vb.clone())), Some(&stride), Some(&offset));
-            self.context
-                .IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
+            self.context.IASetVertexBuffers(
+                0,
+                1,
+                Some(&Some(vb.clone())),
+                Some(&stride),
+                Some(&offset),
+            );
+            self.context.IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
         }
 
         let mut v_base = 0i32;
@@ -494,7 +501,9 @@ impl Dx11Renderer {
             let clip = clipped.clip_rect;
             let left = (clip.min.x * pixels_per_point).round().max(0.0) as i32;
             let top = (clip.min.y * pixels_per_point).round().max(0.0) as i32;
-            let right = (clip.max.x * pixels_per_point).round().min(self.width as f32) as i32;
+            let right = (clip.max.x * pixels_per_point)
+                .round()
+                .min(self.width as f32) as i32;
             let bottom = (clip.max.y * pixels_per_point)
                 .round()
                 .min(self.height as f32) as i32;

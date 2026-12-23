@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, LayerId, Painter, Rect, Stroke, StrokeKind};
+use egui::{
+    Align2, Color32, CornerRadius, FontFamily, FontId, LayerId, Painter, Rect, Stroke, StrokeKind,
+};
 
 use crate::config::Config;
 use crate::core::engine::bones::{BoneId, BONE_CONNECTIONS};
@@ -388,7 +390,7 @@ fn render_player_flags(
     if show_icon || show_name {
         let icon_y = bottom.y + 24.0;
         let name_y = icon_y + 20.0;
-        let color = skin.map(|skin| skin_color(skin)).unwrap_or(Color32::WHITE);
+        let color = skin.map(skin_color).unwrap_or(Color32::WHITE);
 
         if show_icon {
             painter.text(
@@ -447,14 +449,46 @@ fn render_bomb_box(
 
     let half = Vec3::new(5.0, 5.0, 2.5);
     let corners = [
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y - half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y - half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y - half.y, bomb.pos.z + half.z),
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y - half.y, bomb.pos.z + half.z),
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y + half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y + half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y + half.y, bomb.pos.z + half.z),
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y + half.y, bomb.pos.z + half.z),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z + half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z + half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z + half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z + half.z,
+        ),
     ];
 
     let projected: [Option<Vec2>; 8] =
@@ -512,10 +546,16 @@ fn render_crosshair(painter: &Painter, cfg: &Config, screen: Vec2, local: &Playe
     let cx = (screen.x * 0.5).floor();
     let cy = (screen.y * 0.5).floor();
     let size = 6.0;
-    let stroke = Stroke::new(1.0, Color32::WHITE);
+    let stroke = Stroke::new(1.0_f32, Color32::WHITE);
 
-    painter.line_segment([egui::pos2(cx - size, cy), egui::pos2(cx + size + 1.0, cy)], stroke);
-    painter.line_segment([egui::pos2(cx, cy - size), egui::pos2(cx, cy + size + 1.0)], stroke);
+    painter.line_segment(
+        [egui::pos2(cx - size, cy), egui::pos2(cx + size + 1.0, cy)],
+        stroke,
+    );
+    painter.line_segment(
+        [egui::pos2(cx, cy - size), egui::pos2(cx, cy + size + 1.0)],
+        stroke,
+    );
 }
 
 fn render_player_tracer(
@@ -548,8 +588,10 @@ fn render_player_tracer(
             vy /= len;
         }
         let margin = 10.0;
-        let x = (screen.x * 0.5 + vx * screen.x * 0.5).clamp(margin, (screen.x - margin).max(margin));
-        let y = (screen.y * 0.5 - vy * screen.y * 0.5).clamp(margin, (screen.y - margin).max(margin));
+        let x =
+            (screen.x * 0.5 + vx * screen.x * 0.5).clamp(margin, (screen.x - margin).max(margin));
+        let y =
+            (screen.y * 0.5 - vy * screen.y * 0.5).clamp(margin, (screen.y - margin).max(margin));
         Vec2::new(x, y)
     };
 

@@ -41,9 +41,8 @@ mod win_main {
             if !record.is_null() {
                 let code = (*record).ExceptionCode.0 as u32;
                 let addr = (*record).ExceptionAddress as usize;
-                let msg = format!(
-                    "Unhandled Windows exception: code=0x{code:08X}, address=0x{addr:X}\n"
-                );
+                let msg =
+                    format!("Unhandled Windows exception: code=0x{code:08X}, address=0x{addr:X}\n");
                 let _ = fs::write("crashlog.txt", &msg);
                 eprintln!("{msg}");
             }
@@ -123,7 +122,9 @@ mod win_main {
             }
         };
 
-        info!("Everything setup and ready — make sure CS2 is in Windowed / Fullscreen Windowed mode!");
+        info!(
+            "Everything setup and ready — make sure CS2 is in Windowed / Fullscreen Windowed mode!"
+        );
 
         if let Err(err) = renderer.run(&engine) {
             error!("Renderer loop exited with error: {err}");

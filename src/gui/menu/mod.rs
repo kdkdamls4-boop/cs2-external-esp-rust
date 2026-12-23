@@ -1,6 +1,6 @@
 use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Id, LayerId, Rect, Stroke, Ui};
 
-use crate::config::{Config, ConfigStore, DEFAULT_PANIC_KEY, ThemePreset};
+use crate::config::{Config, ConfigStore, ThemePreset, DEFAULT_PANIC_KEY};
 use crate::core::engine::types::Color;
 use crate::core::engine::weapons::{ui_icons, weapon_info, WEAPON_INDICES};
 use crate::gui::theme::ThemeManager;
@@ -133,7 +133,7 @@ impl MenuState {
         let frame = egui::Frame::window(&ctx.style())
             .fill(palette.window_bg.to_color32().gamma_multiply(open_anim))
             .stroke(Stroke::new(
-                1.0,
+                1.0_f32,
                 palette.border.to_color32().gamma_multiply(open_anim),
             ))
             .corner_radius(CornerRadius::same(12));
@@ -282,8 +282,7 @@ fn render_player_tab(ui: &mut Ui, cfg: &mut Config) -> bool {
             changed |= ui.checkbox(&mut cfg.esp.tracers, "Tracers").changed();
             ui.add_enabled_ui(cfg.esp.tracers, |ui| {
                 changed |= color_picker(ui, "Team tracer color", &mut cfg.esp.colors.tracer_team);
-                changed |=
-                    color_picker(ui, "Enemy tracer color", &mut cfg.esp.colors.tracer_enemy);
+                changed |= color_picker(ui, "Enemy tracer color", &mut cfg.esp.colors.tracer_enemy);
             });
         });
 
@@ -383,7 +382,9 @@ fn render_player_tab(ui: &mut Ui, cfg: &mut Config) -> bool {
         });
 
         changed |= cols[1].checkbox(&mut cfg.esp.flags.name, "Name").changed();
-        changed |= cols[1].checkbox(&mut cfg.esp.flags.money, "Money").changed();
+        changed |= cols[1]
+            .checkbox(&mut cfg.esp.flags.money, "Money")
+            .changed();
         changed |= cols[1]
             .checkbox(&mut cfg.esp.flags.weapon, "Weapon")
             .changed();
@@ -458,7 +459,9 @@ fn render_world_tab(ui: &mut Ui, cfg: &mut Config) -> bool {
     changed |= ui
         .checkbox(&mut cfg.world.bomb.timer, "Bomb Timer")
         .changed();
-    changed |= ui.checkbox(&mut cfg.world.bomb.hud, "Bomb HUD Only").changed();
+    changed |= ui
+        .checkbox(&mut cfg.world.bomb.hud, "Bomb HUD Only")
+        .changed();
 
     ui.add_space(6.0);
     ui.heading("Spectator list");
@@ -487,7 +490,9 @@ fn render_world_tab(ui: &mut Ui, cfg: &mut Config) -> bool {
         .changed();
     if cfg!(debug_assertions) && cfg.world.velocity.enabled {
         changed |= ui
-            .add(egui::Slider::new(&mut cfg.world.velocity.sample_rate, 1..=100).text("Sample rate"))
+            .add(
+                egui::Slider::new(&mut cfg.world.velocity.sample_rate, 1..=100).text("Sample rate"),
+            )
             .changed();
         changed |= ui
             .add(
@@ -562,9 +567,11 @@ fn render_settings_tab(ui: &mut Ui, cfg: &mut Config, theme: &mut ThemeManager) 
                 .range(0..=255)
                 .speed(1.0),
         )
-        .on_hover_text("Virtual-key code for the panic hotkey (default: 0x24 = HOME).\n\
+        .on_hover_text(
+            "Virtual-key code for the panic hotkey (default: 0x24 = HOME).\n\
                          Press it to instantly hide the overlay and close the menu.\n\
-                         Press again to restore.");
+                         Press again to restore.",
+        );
         if cfg.settings.panic_key == DEFAULT_PANIC_KEY {
             ui.label("(HOME)");
         }
@@ -587,7 +594,11 @@ fn render_settings_tab(ui: &mut Ui, cfg: &mut Config, theme: &mut ThemeManager) 
         changed |= ui.checkbox(&mut cfg.dev.console, "Console").changed();
         let mut rate = cfg.dev.cache_refresh_rate_ms as i32;
         if ui
-            .add(egui::Slider::new(&mut rate, 1..=100).suffix("ms").text("Cache Refresh Rate"))
+            .add(
+                egui::Slider::new(&mut rate, 1..=100)
+                    .suffix("ms")
+                    .text("Cache Refresh Rate"),
+            )
             .changed()
         {
             cfg.dev.cache_refresh_rate_ms = rate as u64;
@@ -625,10 +636,8 @@ fn render_profiles_tab(ui: &mut Ui, store: &ConfigStore, state: &mut MenuState) 
                     format!("{}  ○", name)
                 };
                 let btn = egui::Button::new(label);
-                if ui.add(btn).clicked() && !is_active {
-                    if store.switch_profile(name) {
-                        changed = true;
-                    }
+                if !is_active && ui.add(btn).clicked() && store.switch_profile(name) {
+                    changed = true;
                 }
                 if is_active {
                     ui.label("Active profile — changes below apply to this profile.");
@@ -658,10 +667,9 @@ fn render_profiles_tab(ui: &mut Ui, store: &ConfigStore, state: &mut MenuState) 
     ui.heading("Delete Profile");
     ui.separator();
     ui.horizontal(|ui| {
-        if ui.button("Delete Active").clicked() {
-            if names.len() > 1 && store.delete_profile(&active) {
-                changed = true;
-            }
+        if ui.button("Delete Active").clicked() && names.len() > 1 && store.delete_profile(&active)
+        {
+            changed = true;
         }
         if names.len() <= 1 {
             ui.label("(cannot delete the last profile)");
@@ -727,7 +735,9 @@ fn render_skins_tab(ui: &mut Ui, cfg: &mut Config, state: &mut MenuState) -> boo
 
     ui.heading("Weapon Skins");
     ui.separator();
-    ui.label("Assign a skin label to a weapon. The ESP shows the label and colors the weapon icon.");
+    ui.label(
+        "Assign a skin label to a weapon. The ESP shows the label and colors the weapon icon.",
+    );
     ui.label(
         "Note: this only changes the overlay's ESP rendering. It does not change weapon models in the game.",
     );
@@ -747,7 +757,10 @@ fn render_skins_tab(ui: &mut Ui, cfg: &mut Config, state: &mut MenuState) -> boo
         if ui.button("Apply").clicked() {
             let skin = state.skin_name.trim();
             if !skin.is_empty() {
-                cfg.esp.skins.weapon_overrides.insert(state.skin_weapon_index, skin.to_string());
+                cfg.esp
+                    .skins
+                    .weapon_overrides
+                    .insert(state.skin_weapon_index, skin.to_string());
                 cfg.esp.flags.skin = true;
                 state.skin_name.clear();
                 changed = true;

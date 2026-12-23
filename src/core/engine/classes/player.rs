@@ -4,9 +4,9 @@ use bytemuck::bytes_of_mut;
 #[cfg(windows)]
 use tracing::warn;
 
+use crate::core::engine::bones::BoneId;
 #[cfg(windows)]
 use crate::core::engine::bones::RawBoneData;
-use crate::core::engine::bones::BoneId;
 use crate::core::engine::classes::observer::ObserverServices;
 use crate::core::engine::classes::weapon::WeaponInfo;
 use crate::core::engine::types::{Vec2, Vec3, ViewMatrix};
@@ -79,7 +79,12 @@ impl Default for Player {
 
 impl Player {
     #[cfg(windows)]
-    pub fn read(process: &Process, index: usize, entity_list: usize, list_entry: usize) -> Option<Self> {
+    pub fn read(
+        process: &Process,
+        index: usize,
+        entity_list: usize,
+        list_entry: usize,
+    ) -> Option<Self> {
         let controller = process.read_ptr(list_entry + (index + 1) * 0x70)?;
         if controller == 0 {
             return None;
@@ -172,9 +177,7 @@ impl Player {
             .read_bool(pawn + offsets::pawn::m_bIsDefusing)
             .unwrap_or(false);
         player.spotted = process
-            .read_bool(
-                pawn + offsets::pawn::m_entitySpottedState + offsets::pawn::m_bSpottedByMask,
-            )
+            .read_bool(pawn + offsets::pawn::m_entitySpottedState + offsets::pawn::m_bSpottedByMask)
             .unwrap_or(false);
         player.flashed = process
             .read_pod::<f32>(pawn + offsets::pawn::m_flFlashOverlayAlpha)
@@ -195,7 +198,8 @@ impl Player {
         if weapon_services == 0 {
             return None;
         }
-        let active_weapon = process.read_pod::<u32>(weapon_services + offsets::pawn::m_hActiveWeapon)?;
+        let active_weapon =
+            process.read_pod::<u32>(weapon_services + offsets::pawn::m_hActiveWeapon)?;
         if active_weapon == 0 {
             return None;
         }

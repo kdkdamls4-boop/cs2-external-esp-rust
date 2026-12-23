@@ -429,21 +429,28 @@ pub struct ConfigStore {
 }
 
 impl ConfigStore {
-    pub fn new(configs_dir: impl Into<PathBuf>, profiles: HashMap<String, Config>, active: String) -> Self {
-    let configs_dir = configs_dir.into();
+    pub fn new(
+        configs_dir: impl Into<PathBuf>,
+        profiles: HashMap<String, Config>,
+        active: String,
+    ) -> Self {
+        let configs_dir = configs_dir.into();
 
-    // Ensure the directory holding profile files exists so any instance can
-    // persist profiles immediately (e.g. stores created via `ConfigStore::new`).
-    if let Err(err) = fs::create_dir_all(&configs_dir) {
-        warn!("Failed to create configs directory '{}': {err}", configs_dir.display());
-    }
+        // Ensure the directory holding profile files exists so any instance can
+        // persist profiles immediately (e.g. stores created via `ConfigStore::new`).
+        if let Err(err) = fs::create_dir_all(&configs_dir) {
+            warn!(
+                "Failed to create configs directory '{}': {err}",
+                configs_dir.display()
+            );
+        }
 
-    Self {
-        profiles: Arc::new(RwLock::new(profiles)),
-        active_profile: Arc::new(RwLock::new(active)),
-        configs_dir,
+        Self {
+            profiles: Arc::new(RwLock::new(profiles)),
+            active_profile: Arc::new(RwLock::new(active)),
+            configs_dir,
+        }
     }
-}
 
     pub fn load_or_create(path: impl AsRef<Path>) -> Self {
         let path_ref = path.as_ref();
@@ -451,7 +458,10 @@ impl ConfigStore {
 
         // Ensure the configs directory exists.
         if let Err(err) = fs::create_dir_all(&configs_dir) {
-            warn!("Failed to create configs directory '{}': {err}", configs_dir.display());
+            warn!(
+                "Failed to create configs directory '{}': {err}",
+                configs_dir.display()
+            );
         }
 
         let mut profiles: HashMap<String, Config> = HashMap::new();
@@ -461,7 +471,10 @@ impl ConfigStore {
             if let Ok(raw) = fs::read_to_string(path_ref) {
                 if let Ok(cfg) = serde_json::from_str::<Config>(&raw) {
                     profiles.insert(DEFAULT_PROFILE_NAME.to_string(), cfg);
-                    info!("Migrated legacy 'config.json' to profile '{}'", DEFAULT_PROFILE_NAME);
+                    info!(
+                        "Migrated legacy 'config.json' to profile '{}'",
+                        DEFAULT_PROFILE_NAME
+                    );
                 }
             }
         }
@@ -471,7 +484,7 @@ impl ConfigStore {
             if let Ok(entries) = configs_dir.read_dir() {
                 for entry in entries.flatten() {
                     let p = entry.path();
-                    if p.extension().map_or(false, |e| e == "json") {
+                    if p.extension().is_some_and(|e| e == "json") {
                         if let Some(name) = p.file_stem().and_then(|n| n.to_str()) {
                             if let Ok(raw) = fs::read_to_string(&p) {
                                 if let Ok(cfg) = serde_json::from_str::<Config>(&raw) {
@@ -494,7 +507,11 @@ impl ConfigStore {
         let active = if profiles.contains_key(DEFAULT_PROFILE_NAME) {
             DEFAULT_PROFILE_NAME.to_string()
         } else {
-            profiles.keys().next().cloned().unwrap_or_else(|| DEFAULT_PROFILE_NAME.to_string())
+            profiles
+                .keys()
+                .next()
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_PROFILE_NAME.to_string())
         };
 
         let store = Self::new(configs_dir, profiles, active.clone());
@@ -509,7 +526,11 @@ impl ConfigStore {
 
     /// Returns a snapshot of the currently active profile's config.
     pub fn snapshot(&self) -> Config {
-        self.profiles.read().get(&*self.active_profile.read()).cloned().unwrap_or_default()
+        self.profiles
+            .read()
+            .get(&*self.active_profile.read())
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Mutates the currently active profile's config.
@@ -620,12 +641,8 @@ impl ConfigStore {
 
         if was_active {
             // Switch to another profile first.
-            let replacement: Option<String> = self
-                .profiles
-                .read()
-                .keys()
-                .cloned()
-                .find(|k| k != name);
+            let replacement: Option<String> =
+                self.profiles.read().keys().find(|k| *k != name).cloned();
             if let Some(next) = replacement {
                 *self.active_profile.write() = next;
             }
@@ -651,7 +668,11 @@ impl ConfigStore {
 
     /// Imports a profile from a JSON file. If `name` is None, uses the file stem.
     /// Returns the final profile name (may be auto-renamed if a collision occurs).
-    pub fn import_profile(&self, path: impl AsRef<Path>, name: Option<String>) -> anyhow::Result<String> {
+    pub fn import_profile(
+        &self,
+        path: impl AsRef<Path>,
+        name: Option<String>,
+    ) -> anyhow::Result<String> {
         let raw = fs::read_to_string(path.as_ref())?;
         let config: Config = serde_json::from_str(&raw)?;
         let base = name.unwrap_or_else(|| {
@@ -736,7 +757,10 @@ mod tests {
             value["esp"]["colors"]["box_team"],
             serde_json::json!([0.0f32, 1.0f32, 0.29f32, 0.5f32])
         );
-        assert_eq!(value["world"]["radar"]["pos"], serde_json::json!([10.0, 10.0]));
+        assert_eq!(
+            value["world"]["radar"]["pos"],
+            serde_json::json!([10.0, 10.0])
+        );
     }
 
     #[test]
@@ -798,7 +822,9 @@ mod tests {
         // Create new profile.
         assert!(store.create_profile("gamma"));
         assert!(store.profile_names().contains(&"gamma".to_string()));
-        let gamma = store.profile_config("gamma").expect("gamma profile must exist");
+        let gamma = store
+            .profile_config("gamma")
+            .expect("gamma profile must exist");
         assert!(gamma.enabled);
 
         // Cannot create duplicate.
@@ -853,20 +879,26 @@ mod tests {
         assert!(export_path.exists());
 
         // Import it under a new name.
-        let imported = store.import_profile(&export_path, Some("imported_alpha".to_string())).unwrap();
+        let imported = store
+            .import_profile(&export_path, Some("imported_alpha".to_string()))
+            .unwrap();
         assert_eq!(imported, "imported_alpha");
-        assert!(store.profile_names().contains(&"imported_alpha".to_string()));
-        let imported_cfg = store.profile_config("imported_alpha").expect("imported_alpha profile must exist");
+        assert!(store
+            .profile_names()
+            .contains(&"imported_alpha".to_string()));
+        let imported_cfg = store
+            .profile_config("imported_alpha")
+            .expect("imported_alpha profile must exist");
         assert!(imported_cfg.enabled);
 
         // Import without explicit name uses file stem.
-        let imported2 = store
-            .import_profile(&export_path, None)
-            .unwrap();
+        let imported2 = store.import_profile(&export_path, None).unwrap();
         assert_eq!(imported2, "test_exported_profile");
 
         // Import with colliding name gets auto-renamed.
-        let imported3 = store.import_profile(&export_path, Some("alpha".to_string())).unwrap();
+        let imported3 = store
+            .import_profile(&export_path, Some("alpha".to_string()))
+            .unwrap();
         assert_eq!(imported3, "alpha (1)");
         assert!(store.profile_names().contains(&"alpha (1)".to_string()));
 
@@ -914,7 +946,10 @@ mod tests {
     #[test]
     fn skin_overrides_roundtrip_through_json() {
         let mut cfg = Config::default();
-        cfg.esp.skins.weapon_overrides.insert(7, "Fire Serpent".to_string());
+        cfg.esp
+            .skins
+            .weapon_overrides
+            .insert(7, "Fire Serpent".to_string());
 
         let json = serde_json::to_string_pretty(&cfg).unwrap();
         let parsed: Config = serde_json::from_str(&json).unwrap();

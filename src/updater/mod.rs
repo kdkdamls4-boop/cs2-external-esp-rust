@@ -59,7 +59,9 @@ pub fn fetch_status() -> anyhow::Result<Status> {
     let status = Status::from(raw);
 
     if status.is_unsafe {
-        warn!("This application has been marked as \"Unsafe\" to use, proceeding is not recommended");
+        warn!(
+            "This application has been marked as \"Unsafe\" to use, proceeding is not recommended"
+        );
     } else if CURRENT_VERSION < status.version_minimum {
         warn!("This application is \"Out Of Date\", and might not work as expected");
     } else if status.version_current > CURRENT_VERSION {

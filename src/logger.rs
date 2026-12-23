@@ -68,7 +68,7 @@ pub fn free_console() {
         let console = GetConsoleWindow();
         if !console.0.is_null() {
             let _ = FreeConsole();
-            let _ = PostMessageW(Some(console), WM_CLOSE, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(console, WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
 }

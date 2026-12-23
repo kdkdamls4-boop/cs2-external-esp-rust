@@ -158,31 +158,31 @@ impl ThemeManager {
         visuals.panel_fill = panel;
         visuals.extreme_bg_color = panel;
         visuals.faint_bg_color = p.popup_bg.to_color32();
-        visuals.window_stroke = Stroke::new(1.0, border);
+        visuals.window_stroke = Stroke::new(1.0_f32, border);
         visuals.window_corner_radius = CornerRadius::same(12);
         visuals.menu_corner_radius = CornerRadius::same(6);
         visuals.override_text_color = Some(text);
         visuals.selection.bg_fill = accent;
-        visuals.selection.stroke = Stroke::new(1.0, text);
+        visuals.selection.stroke = Stroke::new(1.0_f32, text);
 
         visuals.widgets.noninteractive.bg_fill = panel;
-        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
-        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, text);
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
+        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text);
         visuals.widgets.noninteractive.corner_radius = CornerRadius::same(5);
 
         visuals.widgets.inactive.bg_fill = p.widget_bg.to_color32();
-        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
-        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, text);
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text);
         visuals.widgets.inactive.corner_radius = CornerRadius::same(5);
 
         visuals.widgets.hovered.bg_fill = p.widget_hovered.to_color32();
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, accent);
-        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, text);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent);
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, text);
         visuals.widgets.hovered.corner_radius = CornerRadius::same(5);
 
         visuals.widgets.active.bg_fill = p.widget_active.to_color32();
-        visuals.widgets.active.bg_stroke = Stroke::new(1.0, accent);
-        visuals.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, accent);
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         visuals.widgets.active.corner_radius = CornerRadius::same(5);
 
         ctx.set_visuals(visuals);
