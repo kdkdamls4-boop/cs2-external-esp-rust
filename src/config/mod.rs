@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,6 +10,8 @@ use tracing::{info, warn};
 use crate::core::engine::types::{Color, Vec2};
 
 pub const DEFAULT_CONFIG_PATH: &str = "config.json";
+pub const CONFIG_DIR: &str = "configs";
+pub const DEFAULT_PROFILE_NAME: &str = "default";
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -79,6 +82,7 @@ pub struct EspConfig {
     pub tracers: bool,
     pub flags: EspFlagsConfig,
     pub colors: EspColorsConfig,
+    pub style: EspStyleConfig,
 }
 
 impl Default for EspConfig {
@@ -97,6 +101,7 @@ impl Default for EspConfig {
             tracers: false,
             flags: EspFlagsConfig::default(),
             colors: EspColorsConfig::default(),
+            style: EspStyleConfig::default(),
         }
     }
 }
@@ -193,6 +198,29 @@ impl Default for EspFlagColorsConfig {
             scoped_enemy: Color::rgba(1.0, 1.0, 1.0, 0.8),
             c4_team: Color::rgba(1.0, 0.84, 0.0, 1.0),
             c4_enemy: Color::rgba(1.0, 0.84, 0.0, 1.0),
+        }
+    }
+}
+
+/// Visual style settings for ESP rendering (line thickness, font size, alpha).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EspStyleConfig {
+    pub box_thickness: f32,
+    pub skeleton_thickness: f32,
+    pub head_tracker_radius: f32,
+    pub flag_font_size: f32,
+    pub global_alpha: f32,
+}
+
+impl Default for EspStyleConfig {
+    fn default() -> Self {
+        Self {
+            box_thickness: 1.0,
+            skeleton_thickness: 1.5,
+            head_tracker_radius: 1.0,
+            flag_font_size: 12.0,
+            global_alpha: 1.0,
         }
     }
 }
@@ -297,6 +325,9 @@ impl Default for VelocityConfig {
     }
 }
 
+/// Virtual-key code for the panic hotkey (default: `VK_HOME` = 0x24).
+pub const DEFAULT_PANIC_KEY: u8 = 0x24;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UtilsConfig {
@@ -305,6 +336,7 @@ pub struct UtilsConfig {
     pub vsync: bool,
     pub free_cpu: bool,
     pub theme: ThemePreset,
+    pub panic_key: u8,
 }
 
 impl Default for UtilsConfig {
@@ -315,6 +347,7 @@ impl Default for UtilsConfig {
             vsync: false,
             free_cpu: true,
             theme: ThemePreset::Default,
+            panic_key: DEFAULT_PANIC_KEY,
         }
     }
 }
@@ -338,77 +371,141 @@ impl Default for DevConfig {
     }
 }
 
-/// Thread-safe configuration store with atomic JSON persistence.
+/// A named configuration profile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConfigProfile {
+    pub name: String,
+    pub config: Config,
+}
+
+impl ConfigProfile {
+    pub fn new(name: impl Into<String>, config: Config) -> Self {
+        Self {
+            name: name.into(),
+            config,
+        }
+    }
+}
+
+/// Thread-safe configuration store with multiple named profiles and atomic JSON persistence.
 #[derive(Clone)]
 pub struct ConfigStore {
-    inner: Arc<RwLock<Config>>,
-    path: PathBuf,
+    profiles: Arc<RwLock<HashMap<String, Config>>>,
+    active_profile: Arc<RwLock<String>>,
+    configs_dir: PathBuf,
 }
 
 impl ConfigStore {
-    pub fn new(path: impl Into<PathBuf>, config: Config) -> Self {
+    pub fn new(configs_dir: impl Into<PathBuf>, profiles: HashMap<String, Config>, active: String) -> Self {
         Self {
-            inner: Arc::new(RwLock::new(config)),
-            path: path.into(),
+            profiles: Arc::new(RwLock::new(profiles)),
+            active_profile: Arc::new(RwLock::new(active)),
+            configs_dir: configs_dir.into(),
         }
     }
 
     pub fn load_or_create(path: impl AsRef<Path>) -> Self {
         let path_ref = path.as_ref();
-        if !path_ref.exists() {
-            warn!(
-                "Configuration file '{}' does not exist, creating default",
-                path_ref.display()
-            );
-            let store = Self::new(path_ref.to_path_buf(), Config::default());
-            if let Err(err) = store.save() {
-                warn!("Failed to write initial configuration: {err}");
-            }
-            return store;
+        let configs_dir = path_ref.parent().unwrap_or(Path::new(".")).join(CONFIG_DIR);
+
+        // Ensure the configs directory exists.
+        if let Err(err) = fs::create_dir_all(&configs_dir) {
+            warn!("Failed to create configs directory '{}': {err}", configs_dir.display());
         }
 
-        match fs::read_to_string(path_ref) {
-            Ok(raw) => match serde_json::from_str::<Config>(&raw) {
-                Ok(cfg) => {
-                    info!("Successfully parsed configuration from '{}'", path_ref.display());
-                    Self::new(path_ref.to_path_buf(), cfg)
+        let mut profiles: HashMap<String, Config> = HashMap::new();
+
+        // Migrate legacy root config.json if it exists and configs dir is empty.
+        if path_ref.exists() && configs_dir.read_dir().map(|d| d.count()).unwrap_or(0) == 0 {
+            if let Ok(raw) = fs::read_to_string(path_ref) {
+                if let Ok(cfg) = serde_json::from_str::<Config>(&raw) {
+                    profiles.insert(DEFAULT_PROFILE_NAME.to_string(), cfg);
+                    info!("Migrated legacy 'config.json' to profile '{}'", DEFAULT_PROFILE_NAME);
                 }
-                Err(err) => {
-                    warn!(
-                        "Failed to parse configuration '{}': {err}; resetting to defaults",
-                        path_ref.display()
-                    );
-                    let store = Self::new(path_ref.to_path_buf(), Config::default());
-                    let _ = store.save();
-                    store
-                }
-            },
-            Err(err) => {
-                warn!("Failed to read '{}': {err}; using defaults", path_ref.display());
-                Self::new(path_ref.to_path_buf(), Config::default())
             }
         }
+
+        // Load all profiles from the configs directory.
+        if configs_dir.exists() {
+            if let Ok(entries) = configs_dir.read_dir() {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension().map_or(false, |e| e == "json") {
+                        if let Some(name) = p.file_stem().and_then(|n| n.to_str()) {
+                            if let Ok(raw) = fs::read_to_string(&p) {
+                                if let Ok(cfg) = serde_json::from_str::<Config>(&raw) {
+                                    profiles.insert(name.to_string(), cfg);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Ensure at least the default profile exists.
+        if profiles.is_empty() {
+            profiles.insert(DEFAULT_PROFILE_NAME.to_string(), Config::default());
+            warn!("No configuration profiles found, created default profile");
+        }
+
+        // Determine the active profile: prefer "default", otherwise the first available.
+        let active = if profiles.contains_key(DEFAULT_PROFILE_NAME) {
+            DEFAULT_PROFILE_NAME.to_string()
+        } else {
+            profiles.keys().next().cloned().unwrap_or_else(|| DEFAULT_PROFILE_NAME.to_string())
+        };
+
+        let store = Self::new(configs_dir, profiles, active.clone());
+
+        // Persist the active profile so it exists on disk.
+        if let Err(err) = store.save_profile(&active) {
+            warn!("Failed to write initial profile '{}': {err}", active);
+        }
+
+        store
     }
 
+    /// Returns a snapshot of the currently active profile's config.
     pub fn snapshot(&self) -> Config {
-        self.inner.read().clone()
+        self.profiles.read().get(&*self.active_profile.read()).cloned().unwrap_or_default()
     }
 
+    /// Mutates the currently active profile's config.
     pub fn update<F, R>(&self, f: F) -> R
     where
         F: FnOnce(&mut Config) -> R,
     {
-        let mut guard = self.inner.write();
-        f(&mut guard)
+        let name = self.active_profile.read().clone();
+        let mut guard = self.profiles.write();
+        let config = guard.get_mut(&name).expect("active profile must exist");
+        f(config)
     }
 
-    /// Atomically writes `config.json` via a temporary file and rename.
+    /// Atomically writes the active profile to `configs/<name>.json` and to the legacy root `config.json`.
     pub fn save(&self) -> anyhow::Result<()> {
-        let snapshot = self.snapshot();
-        let json = serde_json::to_string_pretty(&snapshot)?;
-        let tmp_path = self.path.with_extension("json.tmp");
+        let name = self.active_profile.read().clone();
+        self.save_profile(&name)?;
+        // Legacy compatibility: also write the active profile to the root config.json.
+        let config = self.snapshot();
+        let json = serde_json::to_string_pretty(&config)?;
+        let tmp_path = PathBuf::from(DEFAULT_CONFIG_PATH).with_extension("json.tmp");
         fs::write(&tmp_path, format!("{json}\n"))?;
-        fs::rename(&tmp_path, &self.path)?;
+        fs::rename(&tmp_path, DEFAULT_CONFIG_PATH)?;
+        Ok(())
+    }
+
+    /// Saves a specific profile to `configs/<name>.json`.
+    pub fn save_profile(&self, name: &str) -> anyhow::Result<()> {
+        let config = self.profiles.read().get(name).cloned();
+        let Some(config) = config else {
+            anyhow::bail!("Profile '{}' not found", name);
+        };
+        let json = serde_json::to_string_pretty(&config)?;
+        let path = self.configs_dir.join(format!("{name}.json"));
+        let tmp_path = path.with_extension("json.tmp");
+        fs::write(&tmp_path, format!("{json}\n"))?;
+        fs::rename(&tmp_path, &path)?;
         Ok(())
     }
 
@@ -422,6 +519,121 @@ impl ConfigStore {
                 }
             })
             .ok();
+    }
+
+    /// Returns the name of the currently active profile.
+    pub fn active_profile_name(&self) -> String {
+        self.active_profile.read().clone()
+    }
+
+    /// Returns the names of all loaded profiles.
+    pub fn profile_names(&self) -> Vec<String> {
+        self.profiles.read().keys().cloned().collect()
+    }
+
+    /// Returns a clone of the config for a specific profile, if it exists.
+    pub fn profile_config(&self, name: &str) -> Option<Config> {
+        self.profiles.read().get(name).cloned()
+    }
+
+    /// Switches the active profile to `name`. Returns false if the profile does not exist.
+    pub fn switch_profile(&self, name: &str) -> bool {
+        if self.profiles.read().contains_key(name) {
+            *self.active_profile.write() = name.to_string();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Creates a new profile with default config and persists it to disk.
+    pub fn create_profile(&self, name: impl Into<String>) -> bool {
+        let name = name.into();
+        {
+            let mut profiles = self.profiles.write();
+            if profiles.contains_key(&name) {
+                return false;
+            }
+            profiles.insert(name.clone(), Config::default());
+        }
+        self.save_profile(&name).is_ok()
+    }
+
+    /// Deletes a profile. Cannot delete the last remaining profile.
+    pub fn delete_profile(&self, name: &str) -> bool {
+        let len = {
+            let profiles = self.profiles.read();
+            if profiles.len() <= 1 || !profiles.contains_key(name) {
+                return false;
+            }
+            profiles.len()
+        };
+        if len <= 1 {
+            return false;
+        }
+
+        let was_active = {
+            let active = self.active_profile.read();
+            *active == name
+        };
+
+        if was_active {
+            // Switch to another profile first.
+            let replacement: Option<String> = self
+                .profiles
+                .read()
+                .keys()
+                .cloned()
+                .find(|k| k != name);
+            if let Some(next) = replacement {
+                *self.active_profile.write() = next;
+            }
+        }
+
+        self.profiles.write().remove(name);
+
+        let path = self.configs_dir.join(format!("{name}.json"));
+        let _ = fs::remove_file(&path);
+        true
+    }
+
+    /// Exports a profile to a JSON file at `path`.
+    pub fn export_profile(&self, name: &str, path: impl AsRef<Path>) -> anyhow::Result<()> {
+        let config = self.profiles.read().get(name).cloned();
+        let Some(config) = config else {
+            anyhow::bail!("Profile '{}' not found", name);
+        };
+        let json = serde_json::to_string_pretty(&config)?;
+        fs::write(path.as_ref(), format!("{json}\n"))?;
+        Ok(())
+    }
+
+    /// Imports a profile from a JSON file. If `name` is None, uses the file stem.
+    /// Returns the final profile name (may be auto-renamed if a collision occurs).
+    pub fn import_profile(&self, path: impl AsRef<Path>, name: Option<String>) -> anyhow::Result<String> {
+        let raw = fs::read_to_string(path.as_ref())?;
+        let config: Config = serde_json::from_str(&raw)?;
+        let base = name.unwrap_or_else(|| {
+            path.as_ref()
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .unwrap_or("imported")
+                .to_string()
+        });
+        let final_name = self.unique_profile_name(&base);
+        self.profiles.write().insert(final_name.clone(), config);
+        self.save_profile(&final_name)?;
+        Ok(final_name)
+    }
+
+    fn unique_profile_name(&self, base: &str) -> String {
+        let mut name = base.to_string();
+        let mut counter: u32 = 1;
+        while self.profiles.read().contains_key(&name) {
+            name = format!("{} ({})", base, counter);
+            counter += 1;
+        }
+        name
     }
 }
 
@@ -484,5 +696,154 @@ mod tests {
             serde_json::json!([0.0f32, 1.0f32, 0.29f32, 0.5f32])
         );
         assert_eq!(value["world"]["radar"]["pos"], serde_json::json!([10.0, 10.0]));
+    }
+
+    #[test]
+    fn config_store_active_profile_snapshot_and_update() {
+        let mut profiles = HashMap::new();
+        profiles.insert("alpha".to_string(), Config::default());
+        profiles.insert("beta".to_string(), Config::default());
+
+        let mut beta = Config::default();
+        beta.enabled = false;
+        profiles.insert("beta".to_string(), beta);
+
+        let store = ConfigStore::new(
+            std::path::PathBuf::from("/tmp/test_configs"),
+            profiles,
+            "alpha".to_string(),
+        );
+
+        // Snapshot returns active profile config.
+        let snap = store.snapshot();
+        assert!(snap.enabled);
+        assert_eq!(store.active_profile_name(), "alpha");
+
+        // Update mutates active profile.
+        store.update(|cfg| cfg.enabled = false);
+        let snap = store.snapshot();
+        assert!(!snap.enabled);
+
+        // Switching profile returns the other config.
+        assert!(store.switch_profile("beta"));
+        let snap = store.snapshot();
+        assert!(!snap.enabled);
+        assert_eq!(store.active_profile_name(), "beta");
+    }
+
+    #[test]
+    fn config_store_switch_profile_unknown_returns_false() {
+        let mut profiles = HashMap::new();
+        profiles.insert("alpha".to_string(), Config::default());
+        let store = ConfigStore::new(
+            std::path::PathBuf::from("/tmp/test_configs"),
+            profiles,
+            "alpha".to_string(),
+        );
+        assert!(!store.switch_profile("nonexistent"));
+        assert_eq!(store.active_profile_name(), "alpha");
+    }
+
+    #[test]
+    fn config_store_create_and_delete_profile() {
+        let mut profiles = HashMap::new();
+        profiles.insert("alpha".to_string(), Config::default());
+        let store = ConfigStore::new(
+            std::path::PathBuf::from("/tmp/test_configs"),
+            profiles,
+            "alpha".to_string(),
+        );
+
+        // Create new profile.
+        assert!(store.create_profile("gamma"));
+        assert!(store.profile_names().contains(&"gamma".to_string()));
+        let gamma = store.profile_config("gamma").expect("gamma profile must exist");
+        assert!(gamma.enabled);
+
+        // Cannot create duplicate.
+        assert!(!store.create_profile("gamma"));
+
+        // Cannot delete the last profile.
+        let store_single = ConfigStore::new(
+            std::path::PathBuf::from("/tmp/test_configs_single"),
+            HashMap::from([("only".to_string(), Config::default())]),
+            "only".to_string(),
+        );
+        assert!(!store_single.delete_profile("only"));
+
+        // Can delete non-active profile.
+        assert!(store.delete_profile("gamma"));
+        assert!(!store.profile_names().contains(&"gamma".to_string()));
+    }
+
+    #[test]
+    fn config_store_delete_active_switches_to_another() {
+        let mut profiles = HashMap::new();
+        profiles.insert("alpha".to_string(), Config::default());
+        profiles.insert("beta".to_string(), Config::default());
+        let store = ConfigStore::new(
+            std::path::PathBuf::from("/tmp/test_configs"),
+            profiles,
+            "alpha".to_string(),
+        );
+
+        assert!(store.delete_profile("alpha"));
+        assert_eq!(store.active_profile_name(), "beta");
+        assert!(!store.profile_names().contains(&"alpha".to_string()));
+    }
+
+    #[test]
+    fn config_store_export_import_roundtrip() {
+        use std::fs;
+
+        let mut profiles = HashMap::new();
+        profiles.insert("alpha".to_string(), Config::default());
+        let store = ConfigStore::new(
+            std::path::PathBuf::from("/tmp/test_configs_export"),
+            profiles,
+            "alpha".to_string(),
+        );
+
+        let export_path = std::path::PathBuf::from("/tmp/test_exported_profile.json");
+        let _ = fs::remove_file(&export_path);
+
+        // Export active profile.
+        assert!(store.export_profile("alpha", &export_path).is_ok());
+        assert!(export_path.exists());
+
+        // Import it under a new name.
+        let imported = store.import_profile(&export_path, Some("imported_alpha".to_string())).unwrap();
+        assert_eq!(imported, "imported_alpha");
+        assert!(store.profile_names().contains(&"imported_alpha".to_string()));
+        let imported_cfg = store.profile_config("imported_alpha").expect("imported_alpha profile must exist");
+        assert!(imported_cfg.enabled);
+
+        // Import without explicit name uses file stem.
+        let imported2 = store
+            .import_profile(&export_path, None)
+            .unwrap();
+        assert_eq!(imported2, "test_exported_profile");
+
+        // Import with colliding name gets auto-renamed.
+        let imported3 = store.import_profile(&export_path, Some("alpha".to_string())).unwrap();
+        assert_eq!(imported3, "alpha (1)");
+        assert!(store.profile_names().contains(&"alpha (1)".to_string()));
+
+        let _ = fs::remove_file(&export_path);
+    }
+
+    #[test]
+    fn config_store_unique_profile_name() {
+        let mut profiles = HashMap::new();
+        profiles.insert("alpha".to_string(), Config::default());
+        let store = ConfigStore::new(
+            std::path::PathBuf::from("/tmp/test_configs_unique"),
+            profiles,
+            "alpha".to_string(),
+        );
+
+        assert_eq!(store.unique_profile_name("beta"), "beta");
+        assert_eq!(store.unique_profile_name("alpha"), "alpha (1)");
+        assert_eq!(store.unique_profile_name("alpha"), "alpha (1)");
     }
 }

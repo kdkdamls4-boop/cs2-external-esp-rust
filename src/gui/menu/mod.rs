@@ -10,16 +10,18 @@ enum MenuTab {
     Player,
     World,
     Settings,
+    Profiles,
 }
 
 impl MenuTab {
-    const ALL: [MenuTab; 3] = [MenuTab::Player, MenuTab::World, MenuTab::Settings];
+    const ALL: [MenuTab; 4] = [MenuTab::Player, MenuTab::World, MenuTab::Settings, MenuTab::Profiles];
 
     fn label(self) -> &'static str {
         match self {
             MenuTab::Player => "Player",
             MenuTab::World => "World",
             MenuTab::Settings => "Settings",
+            MenuTab::Profiles => "Profiles",
         }
     }
 
@@ -28,6 +30,7 @@ impl MenuTab {
             MenuTab::Player => ui_icons::PERSON,
             MenuTab::World => ui_icons::GLOBE,
             MenuTab::Settings => ui_icons::SETTINGS,
+            MenuTab::Profiles => ui_icons::PEOPLE,
         }
     }
 }
@@ -36,6 +39,10 @@ pub struct MenuState {
     active_tab: MenuTab,
     has_opened_menu: bool,
     last_rect: Option<Rect>,
+    new_profile_name: String,
+    export_path: String,
+    import_path: String,
+    import_profile_name: String,
 }
 
 impl Default for MenuState {
@@ -50,6 +57,10 @@ impl MenuState {
             active_tab: MenuTab::Player,
             has_opened_menu: false,
             last_rect: None,
+            new_profile_name: String::new(),
+            export_path: String::new(),
+            import_path: String::new(),
+            import_profile_name: String::new(),
         }
     }
 
@@ -179,6 +190,9 @@ impl MenuState {
                                 MenuTab::World => changed |= render_world_tab(ui, &mut cfg),
                                 MenuTab::Settings => {
                                     changed |= render_settings_tab(ui, &mut cfg, theme);
+                                }
+                                MenuTab::Profiles => {
+                                    changed |= render_profiles_tab(ui, store, self);
                                 }
                             }
                         });
@@ -363,6 +377,51 @@ fn render_player_tab(ui: &mut Ui, cfg: &mut Config) -> bool {
         changed |= cols[1].checkbox(&mut cfg.esp.flags.ping, "Ping").changed();
     });
 
+    ui.add_space(8.0);
+    ui.heading("ESP Style");
+    ui.separator();
+    ui.horizontal(|ui| {
+        changed |= ui
+            .add(
+                egui::Slider::new(&mut cfg.esp.style.box_thickness, 0.5..=4.0)
+                    .text("Box thickness")
+                    .suffix(" px"),
+            )
+            .changed();
+        changed |= ui
+            .add(
+                egui::Slider::new(&mut cfg.esp.style.skeleton_thickness, 0.5..=4.0)
+                    .text("Skeleton thickness")
+                    .suffix(" px"),
+            )
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        changed |= ui
+            .add(
+                egui::Slider::new(&mut cfg.esp.style.head_tracker_radius, 0.5..=4.0)
+                    .text("Head tracker radius")
+                    .suffix(" px"),
+            )
+            .changed();
+        changed |= ui
+            .add(
+                egui::Slider::new(&mut cfg.esp.style.flag_font_size, 8.0..=24.0)
+                    .text("Flag font size")
+                    .suffix(" px"),
+            )
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        changed |= ui
+            .add(
+                egui::Slider::new(&mut cfg.esp.style.global_alpha, 0.1..=1.0)
+                    .text("Global ESP alpha")
+                    .suffix(" %"),
+            )
+            .changed();
+    });
+
     changed
 }
 
@@ -478,6 +537,21 @@ fn render_settings_tab(ui: &mut Ui, cfg: &mut Config, theme: &mut ThemeManager) 
         .on_hover_text("Let the CPU sleep to free resources")
         .changed();
 
+    ui.horizontal(|ui| {
+        ui.label("Panic key:");
+        ui.add(
+            egui::DragValue::new(&mut cfg.settings.panic_key)
+                .range(0..=255)
+                .speed(1.0),
+        )
+        .on_hover_text("Virtual-key code for the panic hotkey (default: 0x24 = HOME).\n\
+                         Press it to instantly hide the overlay and close the menu.\n\
+                         Press again to restore.");
+        if cfg.settings.panic_key == DEFAULT_PANIC_KEY {
+            ui.label("(HOME)");
+        }
+    });
+
     ui.add_space(6.0);
     ui.heading("Notes");
     ui.separator();
@@ -508,6 +582,124 @@ fn render_settings_tab(ui: &mut Ui, cfg: &mut Config, theme: &mut ThemeManager) 
             .checkbox(&mut cfg.dev.show_debug_window, "Show Debug Window")
             .changed();
     }
+
+    changed
+}
+
+fn render_profiles_tab(ui: &mut Ui, store: &ConfigStore, state: &mut MenuState) -> bool {
+    let mut changed = false;
+
+    ui.heading("Configuration Profiles");
+    ui.separator();
+
+    let active = store.active_profile_name();
+    let names: Vec<String> = store.profile_names();
+
+    // Profile list with switch buttons.
+    egui::ScrollArea::vertical()
+        .max_height(180.0)
+        .show(ui, |ui| {
+            for name in &names {
+                let is_active = name == &active;
+                let label = if is_active {
+                    format!("{}  ●", name)
+                } else {
+                    format!("{}  ○", name)
+                };
+                let btn = egui::Button::new(label);
+                if ui.add(btn).clicked() && !is_active {
+                    if store.switch_profile(name) {
+                        changed = true;
+                    }
+                }
+                if is_active {
+                    ui.label("Active profile — changes below apply to this profile.");
+                }
+            }
+        });
+
+    ui.add_space(8.0);
+
+    // Create new profile.
+    ui.heading("Create Profile");
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.text_edit_singleline(&mut state.new_profile_name);
+        if ui.button("Create").clicked() {
+            let name = state.new_profile_name.trim().to_string();
+            if !name.is_empty() && store.create_profile(&name) {
+                state.new_profile_name.clear();
+                changed = true;
+            }
+        }
+    });
+
+    ui.add_space(8.0);
+
+    // Delete profile.
+    ui.heading("Delete Profile");
+    ui.separator();
+    ui.horizontal(|ui| {
+        if ui.button("Delete Active").clicked() {
+            if names.len() > 1 && store.delete_profile(&active) {
+                changed = true;
+            }
+        }
+        if names.len() <= 1 {
+            ui.label("(cannot delete the last profile)");
+        }
+    });
+
+    ui.add_space(8.0);
+
+    // Export profile.
+    ui.heading("Export Profile");
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.text_edit_singleline(&mut state.export_path);
+        if ui.button("Export to File").clicked() {
+            let path = state.export_path.trim();
+            if !path.is_empty() {
+                if let Err(err) = store.export_profile(&active, path) {
+                    // Silently ignore; in a real build we'd show a tooltip.
+                    let _ = err;
+                } else {
+                    state.export_path.clear();
+                }
+            }
+        }
+    });
+
+    ui.add_space(8.0);
+
+    // Import profile.
+    ui.heading("Import Profile");
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.text_edit_singleline(&mut state.import_path);
+        ui.label("as:");
+        ui.text_edit_singleline(&mut state.import_profile_name);
+        if ui.button("Import from File").clicked() {
+            let path = state.import_path.trim();
+            let name = if state.import_profile_name.trim().is_empty() {
+                None
+            } else {
+                Some(state.import_profile_name.trim().to_string())
+            };
+            if !path.is_empty() {
+                match store.import_profile(path, name) {
+                    Ok(_) => {
+                        state.import_path.clear();
+                        state.import_profile_name.clear();
+                        changed = true;
+                    }
+                    Err(_) => {
+                        // Ignore import errors silently.
+                    }
+                }
+            }
+        }
+    });
 
     changed
 }

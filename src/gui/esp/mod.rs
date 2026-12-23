@@ -88,10 +88,11 @@ impl EspState {
             } else {
                 cfg.esp.colors.box_enemy
             };
+            let draw_col = color.to_color32_with_alpha(cfg.esp.style.global_alpha);
             painter.rect_stroke(
                 Rect::from_min_max(top.to_pos2(), bottom.to_pos2()),
                 CornerRadius::ZERO,
-                Stroke::new(1.0, color.to_color32()),
+                Stroke::new(cfg.esp.style.box_thickness, draw_col),
                 StrokeKind::Middle,
             );
         }
@@ -109,7 +110,10 @@ impl EspState {
                     matrix.world_to_screen(player.bones[a], screen, true),
                     matrix.world_to_screen(player.bones[b], screen, true),
                 ) {
-                    painter.line_segment([p1.to_pos2(), p2.to_pos2()], Stroke::new(1.5, color));
+                    painter.line_segment(
+                        [p1.to_pos2(), p2.to_pos2()],
+                        Stroke::new(cfg.esp.style.skeleton_thickness, color),
+                    );
                 }
             }
         }
@@ -124,10 +128,11 @@ impl EspState {
                 } else {
                     cfg.esp.colors.tracker_enemy
                 };
+                let draw_col = color.to_color32_with_alpha(cfg.esp.style.global_alpha);
                 painter.circle_stroke(
                     head.to_pos2(),
-                    (width / 6.0).max(1.0),
-                    Stroke::new(1.0, color.to_color32()),
+                    (width / 6.0).max(cfg.esp.style.head_tracker_radius),
+                    Stroke::new(cfg.esp.style.box_thickness, draw_col),
                 );
             }
         }
@@ -168,10 +173,14 @@ impl EspState {
                 CornerRadius::ZERO,
                 Color32::from_rgb(100, 255, 100),
             );
+            let bar_outline = Stroke::new(
+                cfg.esp.style.box_thickness.max(1.0),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 50),
+            );
             painter.rect_stroke(
                 Rect::from_min_max(egui::pos2(x_left, top.y), egui::pos2(x_right, bottom.y)),
                 CornerRadius::ZERO,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 50)),
+                bar_outline,
                 StrokeKind::Outside,
             );
 
@@ -180,7 +189,7 @@ impl EspState {
                     egui::pos2((x_left + x_right) * 0.5, bottom.y - filled_h),
                     Align2::CENTER_CENTER,
                     player.health.to_string(),
-                    FontId::new(12.0, FontFamily::Monospace),
+                    FontId::new(cfg.esp.style.flag_font_size, FontFamily::Monospace),
                     Color32::WHITE,
                 );
             }
@@ -207,10 +216,14 @@ impl EspState {
                 CornerRadius::ZERO,
                 Color32::from_rgb(150, 150, 255),
             );
+            let bar_outline = Stroke::new(
+                cfg.esp.style.box_thickness.max(1.0),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 50),
+            );
             painter.rect_stroke(
                 Rect::from_min_max(egui::pos2(top.x, y_top), egui::pos2(bottom.x, y_bottom)),
                 CornerRadius::ZERO,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 50)),
+                bar_outline,
                 StrokeKind::Outside,
             );
         }
@@ -226,7 +239,7 @@ fn render_player_flags(
     mate: bool,
     time_secs: f32,
 ) {
-    let mono_font = FontId::new(12.0, FontFamily::Monospace);
+    let mono_font = FontId::new(cfg.esp.style.flag_font_size, FontFamily::Monospace);
     let ui_icon_font = FontId::new(15.0, FontFamily::Name("icons".into()));
     let weapon_icon_font = FontId::new(16.0, FontFamily::Name("weapons".into()));
     let center_x = (top.x + bottom.x) * 0.5;
@@ -428,7 +441,10 @@ fn render_bomb_box(
     let color = cfg.esp.bomb_color.to_color32();
     for (i, j) in EDGES {
         if let (Some(a), Some(b)) = (projected[i], projected[j]) {
-            painter.line_segment([a.to_pos2(), b.to_pos2()], Stroke::new(1.0, color));
+            painter.line_segment(
+                [a.to_pos2(), b.to_pos2()],
+                Stroke::new(cfg.esp.style.box_thickness, color),
+            );
         }
     }
 
@@ -507,6 +523,6 @@ fn render_player_tracer(
             egui::pos2(screen.x * 0.5, screen.y * 0.5),
             screen_pos.to_pos2(),
         ],
-        Stroke::new(1.0, color.to_color32()),
+        Stroke::new(cfg.esp.style.box_thickness, color.to_color32()),
     );
 }

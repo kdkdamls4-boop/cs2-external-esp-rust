@@ -10,7 +10,7 @@ use egui::{FontData, FontDefinitions, FontFamily};
 use tracing::{debug, info};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_END, VK_INSERT, VK_RSHIFT,
+    GetAsyncKeyState, VK_END, VK_HOME, VK_INSERT, VK_RSHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 
@@ -42,6 +42,7 @@ pub struct Renderer {
     is_focused: bool,
     overlay_visible: bool,
     was_holding_toggle: bool,
+    was_holding_panic: bool,
     last_game_rect: RECT,
     last_streamproof: bool,
     last_frame_time: Instant,
@@ -84,6 +85,7 @@ impl Renderer {
             is_focused: false,
             overlay_visible: true,
             was_holding_toggle: false,
+            was_holding_panic: false,
             last_game_rect: RECT::default(),
             last_streamproof: cfg.settings.streamproof,
             last_frame_time: Instant::now(),
@@ -178,6 +180,11 @@ impl Renderer {
         let pressed_rshift = unsafe { (GetAsyncKeyState(VK_RSHIFT.0 as i32) as u16 & 0x8000) != 0 };
         let pressed_end = unsafe { (GetAsyncKeyState(VK_END.0 as i32) as u16 & 0x8000) != 0 };
 
+        let cfg_snapshot = self.config.snapshot();
+        let pressed_panic = unsafe {
+            (GetAsyncKeyState(cfg_snapshot.settings.panic_key as i32) as u16 & 0x8000) != 0
+        };
+
         let any_toggle = pressed_insert || pressed_rshift;
         let should_toggle = !self.was_holding_toggle && any_toggle;
         self.was_holding_toggle = any_toggle;
@@ -199,11 +206,33 @@ impl Renderer {
             self.config.save_in_background();
         }
 
+        // Panic key: instantly hide overlay and close menu. Press again to restore.
+        let panic_toggled = !self.was_holding_panic && pressed_panic;
+        self.was_holding_panic = pressed_panic;
+
+        if panic_toggled {
+            self.overlay_visible = !self.overlay_visible;
+            self.is_open = false;
+            self.window.set_visible(self.overlay_visible);
+            self.window.set_clickthrough(!self.overlay_visible);
+            if self.overlay_visible {
+                let game_hwnd = engine.process().hwnd();
+                if !game_hwnd.is_null() {
+                    unsafe {
+                        let _ = SetForegroundWindow(game_hwnd.as_hwnd());
+                    }
+                }
+                self.window.focus();
+            }
+            debug!("Panic key toggled overlay to {}", self.overlay_visible);
+            self.config.save_in_background();
+        }
+
         if pressed_end {
             return (false, true);
         }
 
-        (true, should_toggle)
+        (true, should_toggle || panic_toggled)
     }
 
     fn handle_window_order(&mut self, engine: &Engine) -> bool {
