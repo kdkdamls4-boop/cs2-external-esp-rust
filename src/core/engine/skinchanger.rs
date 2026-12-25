@@ -158,12 +158,12 @@ pub struct SkinChanger {
     last_apply: Option<Instant>,
     signatures: HashMap<usize, u64>,
     states: HashMap<usize, WeaponState>,
-    account_id: Option<u32>,
     attribute_vtable: Option<usize>,
-    client_base: usize,
-    logged_missing_weapons: bool,
-    logged_no_assigned: bool,
     logged_no_offsets: bool,
+    logged_no_assigned: bool,
+    logged_missing_weapons: bool,
+    client_base: usize,
+    account_id: Option<u32>,
 }
 
 impl SkinChanger {
@@ -240,15 +240,7 @@ impl SkinChanger {
         }
 
         if count == 0 {
-            if !self.logged_missing_weapons {
-                self.logged_missing_weapons = true;
-                info!(
-                    "Skinchanger: no local weapons found (pawn={:#x}, entity_list={:#x})",
-                    snapshot.local.pawn, entity_list
-                );
-            }
-        } else {
-            self.logged_missing_weapons = false;
+            return;
         }
 
         self.resolve_attribute_vtable(process, &weapons[..count]);
