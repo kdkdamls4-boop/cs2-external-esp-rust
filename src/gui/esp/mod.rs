@@ -1,14 +1,19 @@
 use std::collections::HashMap;
 
-use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, LayerId, Painter, Rect, Stroke, StrokeKind};
+use egui::{
+    Align2, Color32, CornerRadius, FontFamily, FontId, LayerId, Painter, Rect, Stroke, StrokeKind,
+};
 
 use crate::config::Config;
+use crate::config::SkinDisplayFormat;
 use crate::core::engine::bones::{BoneId, BONE_CONNECTIONS};
 use crate::core::engine::cache::Snapshot;
 use crate::core::engine::classes::bomb::BombState;
 use crate::core::engine::classes::observer::ObserverMode;
 use crate::core::engine::classes::player::Player;
-use crate::core::engine::types::{Vec2, Vec3, ViewMatrix};
+use crate::core::engine::skin_changer_db;
+use crate::core::engine::skins::skins_for_weapon;
+use crate::core::engine::types::{Color, Vec2, Vec3, ViewMatrix};
 use crate::core::engine::weapons::{ui_icons, weapon_icons};
 
 #[derive(Default)]
@@ -34,6 +39,14 @@ impl EspState {
         let screen = Vec2::new(screen_rect.width(), screen_rect.height());
         let painter = ctx.layer_painter(LayerId::background());
         let time_secs = ctx.input(|i| i.time) as f32;
+
+        if cfg.combat.enabled && cfg.combat.aimbot && cfg.combat.aim_show_fov {
+            painter.circle_stroke(
+                screen_rect.center(),
+                cfg.combat.aim_fov,
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 90)),
+            );
+        }
 
         let local = &snapshot.local;
 
@@ -88,10 +101,11 @@ impl EspState {
             } else {
                 cfg.esp.colors.box_enemy
             };
+            let draw_col = color.to_color32_with_alpha(cfg.esp.style.global_alpha);
             painter.rect_stroke(
                 Rect::from_min_max(top.to_pos2(), bottom.to_pos2()),
                 CornerRadius::ZERO,
-                Stroke::new(1.0, color.to_color32()),
+                Stroke::new(cfg.esp.style.box_thickness, draw_col),
                 StrokeKind::Middle,
             );
         }
@@ -109,7 +123,10 @@ impl EspState {
                     matrix.world_to_screen(player.bones[a], screen, true),
                     matrix.world_to_screen(player.bones[b], screen, true),
                 ) {
-                    painter.line_segment([p1.to_pos2(), p2.to_pos2()], Stroke::new(1.5, color));
+                    painter.line_segment(
+                        [p1.to_pos2(), p2.to_pos2()],
+                        Stroke::new(cfg.esp.style.skeleton_thickness, color),
+                    );
                 }
             }
         }
@@ -124,10 +141,11 @@ impl EspState {
                 } else {
                     cfg.esp.colors.tracker_enemy
                 };
+                let draw_col = color.to_color32_with_alpha(cfg.esp.style.global_alpha);
                 painter.circle_stroke(
                     head.to_pos2(),
-                    (width / 6.0).max(1.0),
-                    Stroke::new(1.0, color.to_color32()),
+                    (width / 6.0).max(cfg.esp.style.head_tracker_radius),
+                    Stroke::new(cfg.esp.style.box_thickness, draw_col),
                 );
             }
         }
@@ -168,10 +186,14 @@ impl EspState {
                 CornerRadius::ZERO,
                 Color32::from_rgb(100, 255, 100),
             );
+            let bar_outline = Stroke::new(
+                cfg.esp.style.box_thickness.max(1.0),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 50),
+            );
             painter.rect_stroke(
                 Rect::from_min_max(egui::pos2(x_left, top.y), egui::pos2(x_right, bottom.y)),
                 CornerRadius::ZERO,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 50)),
+                bar_outline,
                 StrokeKind::Outside,
             );
 
@@ -180,7 +202,7 @@ impl EspState {
                     egui::pos2((x_left + x_right) * 0.5, bottom.y - filled_h),
                     Align2::CENTER_CENTER,
                     player.health.to_string(),
-                    FontId::new(12.0, FontFamily::Monospace),
+                    FontId::new(cfg.esp.style.flag_font_size, FontFamily::Monospace),
                     Color32::WHITE,
                 );
             }
@@ -207,14 +229,39 @@ impl EspState {
                 CornerRadius::ZERO,
                 Color32::from_rgb(150, 150, 255),
             );
+            let bar_outline = Stroke::new(
+                cfg.esp.style.box_thickness.max(1.0),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 50),
+            );
             painter.rect_stroke(
                 Rect::from_min_max(egui::pos2(top.x, y_top), egui::pos2(bottom.x, y_bottom)),
                 CornerRadius::ZERO,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 50)),
+                bar_outline,
                 StrokeKind::Outside,
             );
         }
     }
+}
+
+const SKIN_COLORS: [Color32; 8] = [
+    Color32::from_rgb(232, 61, 61),
+    Color32::from_rgb(232, 148, 61),
+    Color32::from_rgb(232, 214, 61),
+    Color32::from_rgb(94, 200, 99),
+    Color32::from_rgb(61, 178, 232),
+    Color32::from_rgb(128, 94, 232),
+    Color32::from_rgb(232, 94, 190),
+    Color32::from_rgb(94, 224, 214),
+];
+
+/// Derives a stable accent color for a skin label.
+fn skin_color(skin: &str) -> Color32 {
+    let mut hash: u32 = 2166136261;
+    for byte in skin.bytes() {
+        hash ^= byte as u32;
+        hash = hash.wrapping_mul(16777619);
+    }
+    SKIN_COLORS[(hash % SKIN_COLORS.len() as u32) as usize]
 }
 
 fn render_player_flags(
@@ -226,7 +273,7 @@ fn render_player_flags(
     mate: bool,
     time_secs: f32,
 ) {
-    let mono_font = FontId::new(12.0, FontFamily::Monospace);
+    let mono_font = FontId::new(cfg.esp.style.flag_font_size, FontFamily::Monospace);
     let ui_icon_font = FontId::new(15.0, FontFamily::Name("icons".into()));
     let weapon_icon_font = FontId::new(16.0, FontFamily::Name("weapons".into()));
     let center_x = (top.x + bottom.x) * 0.5;
@@ -248,7 +295,7 @@ fn render_player_flags(
 
     if cfg.esp.flags.ammo && player.weapon.ammo != -1 {
         painter.text(
-            egui::pos2(center_x, bottom.y + 24.0),
+            egui::pos2(center_x, bottom.y + 8.0),
             Align2::CENTER_TOP,
             player.weapon.ammo.to_string(),
             mono_font.clone(),
@@ -276,7 +323,7 @@ fn render_player_flags(
             egui::pos2(flag_x, top.y + y_offset),
             Align2::LEFT_TOP,
             format!("{}ms", player.ping),
-            mono_font,
+            mono_font.clone(),
             Color32::WHITE,
         );
         y_offset += step;
@@ -347,14 +394,80 @@ fn render_player_flags(
         );
     }
 
-    if cfg.esp.flags.weapon {
-        painter.text(
-            egui::pos2(center_x, bottom.y + 8.0),
-            Align2::CENTER_TOP,
-            player.weapon.icon,
-            weapon_icon_font.clone(),
-            Color32::WHITE,
-        );
+    let skin = cfg.esp.skins.skin_for(player.weapon.item_index);
+    let custom_color = cfg.esp.skins.custom_color_for(player.weapon.item_index);
+
+    let show_icon = match cfg.esp.skin_display_format {
+        SkinDisplayFormat::IconOnly | SkinDisplayFormat::IconAndName => cfg.esp.flags.weapon,
+        SkinDisplayFormat::NameOnly => false,
+    };
+    let show_name = match cfg.esp.skin_display_format {
+        SkinDisplayFormat::NameOnly | SkinDisplayFormat::IconAndName => {
+            cfg.esp.flags.skin && skin.is_some()
+        }
+        SkinDisplayFormat::IconOnly => false,
+    };
+
+    if show_icon || show_name {
+        let icon_y = bottom.y + 24.0;
+        let name_y = icon_y + 20.0;
+        let (skin_label, color) = match skin {
+            Some(s) => {
+                let entry_color = cfg
+                    .esp
+                    .skins
+                    .changer_paint_kits
+                    .get(&player.weapon.item_index)
+                    .and_then(|&kit| skin_changer_db::find_skin(player.weapon.item_index, kit))
+                    .or_else(|| {
+                        skin_changer_db::skins_for_weapon(player.weapon.item_index)
+                            .iter()
+                            .find(|e| e.name == s)
+                    })
+                    .map(|e| e.rarity_color)
+                    .or_else(|| {
+                        skins_for_weapon(player.weapon.item_index)
+                            .iter()
+                            .find(|e| e.name == s)
+                            .map(|e| e.rarity_color)
+                    })
+                    .unwrap_or_else(|| Color::from_color32(skin_color(s)));
+                let effective = custom_color.unwrap_or(entry_color);
+                (s, effective.to_color32())
+            }
+            None => ("", Color32::WHITE),
+        };
+
+        if show_icon {
+            painter.text(
+                egui::pos2(center_x, icon_y),
+                Align2::CENTER_TOP,
+                player.weapon.icon,
+                weapon_icon_font.clone(),
+                color,
+            );
+        }
+
+        if show_name {
+            // Draw with a dark outline/shadow for contrast on bright colors.
+            let shadow = Color32::from_black_alpha(180);
+            for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                painter.text(
+                    egui::pos2(center_x + dx, name_y + dy),
+                    Align2::CENTER_TOP,
+                    skin_label,
+                    mono_font.clone(),
+                    shadow,
+                );
+            }
+            painter.text(
+                egui::pos2(center_x, name_y),
+                Align2::CENTER_TOP,
+                skin_label,
+                mono_font.clone(),
+                color,
+            );
+        }
     }
 
     if (cfg.esp.flags.has_c4 && player.has_c4) || force {
@@ -393,14 +506,46 @@ fn render_bomb_box(
 
     let half = Vec3::new(5.0, 5.0, 2.5);
     let corners = [
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y - half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y - half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y - half.y, bomb.pos.z + half.z),
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y - half.y, bomb.pos.z + half.z),
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y + half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y + half.y, bomb.pos.z - half.z),
-        Vec3::new(bomb.pos.x + half.x, bomb.pos.y + half.y, bomb.pos.z + half.z),
-        Vec3::new(bomb.pos.x - half.x, bomb.pos.y + half.y, bomb.pos.z + half.z),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z + half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y - half.y,
+            bomb.pos.z + half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z - half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x + half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z + half.z,
+        ),
+        Vec3::new(
+            bomb.pos.x - half.x,
+            bomb.pos.y + half.y,
+            bomb.pos.z + half.z,
+        ),
     ];
 
     let projected: [Option<Vec2>; 8] =
@@ -428,7 +573,10 @@ fn render_bomb_box(
     let color = cfg.esp.bomb_color.to_color32();
     for (i, j) in EDGES {
         if let (Some(a), Some(b)) = (projected[i], projected[j]) {
-            painter.line_segment([a.to_pos2(), b.to_pos2()], Stroke::new(1.0, color));
+            painter.line_segment(
+                [a.to_pos2(), b.to_pos2()],
+                Stroke::new(cfg.esp.style.box_thickness, color),
+            );
         }
     }
 
@@ -455,10 +603,16 @@ fn render_crosshair(painter: &Painter, cfg: &Config, screen: Vec2, local: &Playe
     let cx = (screen.x * 0.5).floor();
     let cy = (screen.y * 0.5).floor();
     let size = 6.0;
-    let stroke = Stroke::new(1.0, Color32::WHITE);
+    let stroke = Stroke::new(1.0_f32, Color32::WHITE);
 
-    painter.line_segment([egui::pos2(cx - size, cy), egui::pos2(cx + size + 1.0, cy)], stroke);
-    painter.line_segment([egui::pos2(cx, cy - size), egui::pos2(cx, cy + size + 1.0)], stroke);
+    painter.line_segment(
+        [egui::pos2(cx - size, cy), egui::pos2(cx + size + 1.0, cy)],
+        stroke,
+    );
+    painter.line_segment(
+        [egui::pos2(cx, cy - size), egui::pos2(cx, cy + size + 1.0)],
+        stroke,
+    );
 }
 
 fn render_player_tracer(
@@ -491,8 +645,10 @@ fn render_player_tracer(
             vy /= len;
         }
         let margin = 10.0;
-        let x = (screen.x * 0.5 + vx * screen.x * 0.5).clamp(margin, (screen.x - margin).max(margin));
-        let y = (screen.y * 0.5 - vy * screen.y * 0.5).clamp(margin, (screen.y - margin).max(margin));
+        let x =
+            (screen.x * 0.5 + vx * screen.x * 0.5).clamp(margin, (screen.x - margin).max(margin));
+        let y =
+            (screen.y * 0.5 - vy * screen.y * 0.5).clamp(margin, (screen.y - margin).max(margin));
         Vec2::new(x, y)
     };
 
@@ -507,6 +663,6 @@ fn render_player_tracer(
             egui::pos2(screen.x * 0.5, screen.y * 0.5),
             screen_pos.to_pos2(),
         ],
-        Stroke::new(1.0, color.to_color32()),
+        Stroke::new(cfg.esp.style.box_thickness, color.to_color32()),
     );
 }

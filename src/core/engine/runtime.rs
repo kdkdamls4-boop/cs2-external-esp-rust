@@ -39,6 +39,7 @@ impl Engine {
                 .name("engine-cache".to_owned())
                 .spawn(move || {
                     let mut updater = CacheUpdater::new();
+                    let mut skin_changer = crate::core::engine::skinchanger::SkinChanger::new();
                     while running.load(Ordering::Relaxed) {
                         let loop_start = Instant::now();
                         let cfg = config.snapshot();
@@ -54,6 +55,17 @@ impl Engine {
                             client_base,
                             Duration::from_millis(refresh_ms.max(1)),
                         );
+
+                        if cfg.esp.skins.changer_enabled {
+                            let snapshot = cache.load_snapshot();
+                            skin_changer.tick(
+                                &process,
+                                &snapshot,
+                                &cfg.esp.skins,
+                                snapshot.game.entity_list,
+                                client_base,
+                            );
+                        }
 
                         if cfg.settings.free_cpu {
                             let target = loop_start + Duration::from_millis(1);

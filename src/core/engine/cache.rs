@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 
+use crate::core::engine::classes::bomb::BombState;
 #[cfg(windows)]
 use crate::core::engine::classes::bomb::BombTracker;
-use crate::core::engine::classes::bomb::BombState;
 use crate::core::engine::classes::game::GameState;
 use crate::core::engine::classes::globals::GlobalsState;
 use crate::core::engine::classes::player::Player;

@@ -13,6 +13,8 @@ pub struct WeaponInfo {
     pub is_reloading: bool,
     pub name: &'static str,
     pub icon: &'static str,
+    /// Address of the active weapon entity (0 when unavailable).
+    pub entity: usize,
 }
 
 impl Default for WeaponInfo {
@@ -23,6 +25,7 @@ impl Default for WeaponInfo {
             is_reloading: false,
             name: "unknown",
             icon: weapon_icons::UNKNOWN,
+            entity: 0,
         }
     }
 }
@@ -68,6 +71,7 @@ impl WeaponInfo {
             is_reloading,
             name,
             icon,
+            entity: weapon_ptr,
         })
     }
 }

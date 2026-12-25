@@ -4,9 +4,9 @@ use bytemuck::bytes_of_mut;
 #[cfg(windows)]
 use tracing::warn;
 
+use crate::core::engine::bones::BoneId;
 #[cfg(windows)]
 use crate::core::engine::bones::RawBoneData;
-use crate::core::engine::bones::BoneId;
 use crate::core::engine::classes::observer::ObserverServices;
 use crate::core::engine::classes::weapon::WeaponInfo;
 use crate::core::engine::types::{Vec2, Vec3, ViewMatrix};
@@ -41,6 +41,8 @@ pub struct Player {
 
     pub weapon: WeaponInfo,
     pub pawn_handle: u32,
+    /// Resolved address of the player pawn entity (0 when unavailable).
+    pub pawn: usize,
     pub observer_services: ObserverServices,
 
     pub bones: [Vec3; 30],
@@ -70,6 +72,7 @@ impl Default for Player {
             steam_id: 0,
             weapon: WeaponInfo::default(),
             pawn_handle: 0,
+            pawn: 0,
             observer_services: ObserverServices::default(),
             bones: [Vec3::ZERO; 30],
             has_bones: false,
@@ -79,7 +82,12 @@ impl Default for Player {
 
 impl Player {
     #[cfg(windows)]
-    pub fn read(process: &Process, index: usize, entity_list: usize, list_entry: usize) -> Option<Self> {
+    pub fn read(
+        process: &Process,
+        index: usize,
+        entity_list: usize,
+        list_entry: usize,
+    ) -> Option<Self> {
         let controller = process.read_ptr(list_entry + (index + 1) * 0x70)?;
         if controller == 0 {
             return None;
@@ -137,6 +145,7 @@ impl Player {
             health,
             alive,
             pawn_handle,
+            pawn,
             observer_services,
             ..Self::default()
         };
@@ -172,9 +181,7 @@ impl Player {
             .read_bool(pawn + offsets::pawn::m_bIsDefusing)
             .unwrap_or(false);
         player.spotted = process
-            .read_bool(
-                pawn + offsets::pawn::m_entitySpottedState + offsets::pawn::m_bSpottedByMask,
-            )
+            .read_bool(pawn + offsets::pawn::m_entitySpottedState + offsets::pawn::m_bSpottedByMask)
             .unwrap_or(false);
         player.flashed = process
             .read_pod::<f32>(pawn + offsets::pawn::m_flFlashOverlayAlpha)
@@ -184,18 +191,15 @@ impl Player {
             .read_bool(pawn + offsets::pawn::m_bIsScoped)
             .unwrap_or(false);
 
-        if let Some(bones) = read_skeleton(process, pawn) {
-            player.bones = bones;
-            player.has_bones = true;
-        } else {
-            return None;
-        }
+        player.bones = read_skeleton(process, pawn)?;
+        player.has_bones = true;
 
         let weapon_services = process.read_ptr(pawn + offsets::pawn::m_pWeaponServices)?;
         if weapon_services == 0 {
             return None;
         }
-        let active_weapon = process.read_pod::<u32>(weapon_services + offsets::pawn::m_hActiveWeapon)?;
+        let active_weapon =
+            process.read_pod::<u32>(weapon_services + offsets::pawn::m_hActiveWeapon)?;
         if active_weapon == 0 {
             return None;
         }
