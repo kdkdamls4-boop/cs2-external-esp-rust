@@ -1488,380 +1488,420 @@ fn render_combat_tab(
 fn render_skins_tab(ui: &mut Ui, cfg: &mut Config, state: &mut MenuState) -> bool {
     let mut changed = false;
 
-    ui.heading("Skins");
-    ui.separator();
-    ui.label(
-        "Pick a skin for each weapon. It is applied in-game by the skinchanger and shown in the ESP overlay.",
-    );
-    ui.colored_label(
-        NOTE_COLOR,
-        "Skinchanger writes directly to game memory; offsets can break after a CS2 update.",
-    );
-
-    ui.add_space(6.0);
-    changed |= ui
-        .checkbox(
-            &mut cfg.esp.skins.changer_enabled,
-            "Apply skins in-game (Skinchanger)",
-        )
-        .changed();
-    ui.add_enabled_ui(cfg.esp.skins.changer_enabled, |ui| {
-        changed |= ui
-            .add(
-                egui::Slider::new(&mut cfg.esp.skins.changer_wear, 0.0..=1.0)
-                    .text("Wear (0 = Factory New, 1 = Battle-Scarred)"),
-            )
-            .changed();
-        ui.horizontal(|ui| {
-            ui.label("Seed:");
-            changed |= ui
-                .add(egui::DragValue::new(&mut cfg.esp.skins.changer_seed).range(0..=1000))
-                .changed();
+    // Modern Header with Card Styling
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.heading("🎨 Skin Manager Pro");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            changed |= ui.checkbox(
+                &mut cfg.esp.skins.changer_enabled,
+                "Enable In-Game Skinchanger",
+            ).changed();
         });
     });
+    
+    ui.add_space(2.0);
+    ui.label(egui::RichText::new("Configure weapon paint kits, wear, seed values, custom ESP colors, and live preview.").color(egui::Color32::from_gray(170)));
+    ui.colored_label(
+        NOTE_COLOR,
+        "⚠ Skinchanger writes directly to game memory; offsets can break after a CS2 update.",
+    );
+    ui.add_space(8.0);
+
+    // Global Settings Bar (Wear, Seed) in a neat panel
+    egui::Frame::group(ui.style())
+        .fill(ui.style().visuals.faint_bg_color)
+        .inner_margin(egui::Margin::same(10))
+        .corner_radius(CornerRadius::same(6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.strong("Global Parameters");
+                ui.add_space(16.0);
+                ui.add_enabled_ui(cfg.esp.skins.changer_enabled, |ui| {
+                    ui.label("Wear:");
+                    changed |= ui.add(
+                        egui::Slider::new(&mut cfg.esp.skins.changer_wear, 0.0..=1.0)
+                            .show_value(true)
+                    ).changed();
+                    ui.add_space(12.0);
+                    ui.label("Seed:");
+                    changed |= ui.add(
+                        egui::DragValue::new(&mut cfg.esp.skins.changer_seed).range(0..=1000)
+                    ).changed();
+                });
+            });
+        });
 
     ui.add_space(8.0);
 
-    // ---- Search ----
+    // Layout split into Two Columns or Sections: Left for Config / Weapon Selector & Preview, Right for Assigned / Table or Grid
     ui.horizontal(|ui| {
-        ui.label("Search:");
+        // Search bar
+        ui.label("🔍 Search:");
         changed |= ui
-            .add(egui::TextEdit::singleline(&mut state.skin_search).desired_width(260.0))
+            .add(egui::TextEdit::singleline(&mut state.skin_search).desired_width(220.0).hint_text("Filter weapon or skin..."))
             .changed();
-        if ui.button("×").clicked() && !state.skin_search.is_empty() {
+        if ui.button("Clear").clicked() && !state.skin_search.is_empty() {
             state.skin_search.clear();
             changed = true;
         }
     });
 
-    // ---- Weapon selector ----
-    if !skin_changer_db::is_supported(state.skin_weapon_index) {
-        state.skin_weapon_index = 7;
-    }
-    ui.horizontal(|ui| {
-        ui.label("Weapon:");
-        let current_name = weapon_info(state.skin_weapon_index).0;
-        egui::ComboBox::from_id_salt("skin_weapon_combo")
-            .selected_text(format!("{current_name} ({})", state.skin_weapon_index))
-            .show_ui(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(300.0)
-                    .show(ui, |ui| {
-                        for &index in skin_changer_db::SUPPORTED_WEAPONS {
-                            let name = weapon_info(index).0;
-                            if ui
-                                .selectable_label(
-                                    state.skin_weapon_index == index,
-                                    format!("{name} ({index})"),
-                                )
-                                .clicked()
-                            {
-                                state.skin_weapon_index = index;
-                                state.skin_search.clear();
-                                state.pending_skin = None;
-                            }
-                        }
-                    });
-            });
-    });
+    ui.add_space(6.0);
 
-    let item_index = state.skin_weapon_index;
-    let search = state.skin_search.trim().to_lowercase();
-    let skins = skin_changer_db::skins_for_weapon(item_index);
-    let current_kit = cfg
-        .esp
-        .skins
-        .changer_paint_kits
-        .get(&item_index)
-        .copied()
-        .unwrap_or(0);
-    let staged_kit = state
-        .pending_skin
-        .filter(|(idx, _)| *idx == item_index)
-        .map(|(_, kit)| kit);
-    let selected_kit = staged_kit.unwrap_or(current_kit);
-    let selected_skin = skin_changer_db::find_skin(item_index, selected_kit);
-    let selected_skin_text = selected_skin.map(|s| s.name).unwrap_or("Custom");
-    let dirty = selected_kit != current_kit;
+    // Main Selection & Configuration Area
+    egui::Grid::new("skins_main_layout_grid")
+        .num_columns(2)
+        .spacing([12.0, 12.0])
+        .show(ui, |ui| {
+            // Left Column: Weapon & Skin Picker + Custom Color + Preview
+            ui.vertical(|ui| {
+                ui.set_width((ui.available_width() * 0.5).max(300.0));
 
-    // ---- Skin selector + Apply ----
-    ui.horizontal(|ui| {
-        ui.label("Skin:");
-        egui::ComboBox::from_id_salt("skin_name_combo")
-            .selected_text(selected_skin_text)
-            .width(300.0)
-            .show_ui(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(320.0)
-                    .show(ui, |ui| {
-                        for skin in skins {
-                            if !search.is_empty()
-                                && skin.paint_kit != 0
-                                && !skin.name.to_lowercase().contains(&search)
-                            {
-                                continue;
-                            }
-                            let label = if skin.paint_kit == 0 {
-                                "Default".to_owned()
-                            } else {
-                                format!("{}  (#{})", skin.name, skin.paint_kit)
-                            };
-                            let text =
-                                egui::RichText::new(label).color(skin.rarity_color.to_color32());
-                            if ui
-                                .selectable_label(selected_kit == skin.paint_kit, text)
-                                .clicked()
-                            {
-                                state.pending_skin = if skin.paint_kit == current_kit {
-                                    None
-                                } else {
-                                    Some((item_index, skin.paint_kit))
-                                };
-                            }
-                        }
-                    });
-            });
+                // Weapon Selector
+                if !skin_changer_db::is_supported(state.skin_weapon_index) {
+                    state.skin_weapon_index = 7;
+                }
+                ui.horizontal(|ui| {
+                    ui.strong("Weapon:");
+                    let current_name = weapon_info(state.skin_weapon_index).0;
+                    egui::ComboBox::from_id_salt("skin_weapon_combo")
+                        .selected_text(format!("{current_name} ({})", state.skin_weapon_index))
+                        .show_ui(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(250.0)
+                                .show(ui, |ui| {
+                                    for &index in skin_changer_db::SUPPORTED_WEAPONS {
+                                        let name = weapon_info(index).0;
+                                        if ui
+                                            .selectable_label(
+                                                state.skin_weapon_index == index,
+                                                format!("{name} ({index})"),
+                                            )
+                                            .clicked()
+                                        {
+                                            state.skin_weapon_index = index;
+                                            state.skin_search.clear();
+                                            state.pending_skin = None;
+                                        }
+                                    }
+                                });
+                        });
+                });
 
-        let apply = ui
-            .add_enabled(dirty, egui::Button::new("Apply"))
-            .on_hover_text("Apply the selected skin in-game and in the ESP");
-        if apply.clicked() {
-            if selected_kit == 0 {
-                cfg.esp.skins.remove(item_index);
-            } else {
-                cfg.esp
+                let item_index = state.skin_weapon_index;
+                let search = state.skin_search.trim().to_lowercase();
+                let skins = skin_changer_db::skins_for_weapon(item_index);
+                let current_kit = cfg
+                    .esp
                     .skins
                     .changer_paint_kits
-                    .insert(item_index, selected_kit);
-                if let Some(skin) = skin_changer_db::find_skin(item_index, selected_kit) {
-                    cfg.esp
-                        .skins
-                        .weapon_overrides
-                        .insert(item_index, skin.name.to_string());
+                    .get(&item_index)
+                    .copied()
+                    .unwrap_or(0);
+                let staged_kit = state
+                    .pending_skin
+                    .filter(|(idx, _)| *idx == item_index)
+                    .map(|(_, kit)| kit);
+                let selected_kit = staged_kit.unwrap_or(current_kit);
+                let selected_skin = skin_changer_db::find_skin(item_index, selected_kit);
+                let selected_skin_text = selected_skin.map(|s| s.name).unwrap_or("Custom");
+                let dirty = selected_kit != current_kit;
+
+                // Skin Selector
+                ui.horizontal(|ui| {
+                    ui.strong("Skin:");
+                    egui::ComboBox::from_id_salt("skin_name_combo")
+                        .selected_text(selected_skin_text)
+                        .width(220.0)
+                        .show_ui(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(280.0)
+                                .show(ui, |ui| {
+                                    for skin in skins {
+                                        if !search.is_empty()
+                                            && skin.paint_kit != 0
+                                            && !skin.name.to_lowercase().contains(&search)
+                                        {
+                                            continue;
+                                        }
+                                        let label = if skin.paint_kit == 0 {
+                                            "Default".to_owned()
+                                        } else {
+                                            format!("{}  (#{})", skin.name, skin.paint_kit)
+                                        };
+                                        let text =
+                                            egui::RichText::new(label).color(skin.rarity_color.to_color32());
+                                        if ui
+                                            .selectable_label(selected_kit == skin.paint_kit, text)
+                                            .clicked()
+                                        {
+                                            state.pending_skin = if skin.paint_kit == current_kit {
+                                                None
+                                            } else {
+                                                Some((item_index, skin.paint_kit))
+                                            };
+                                        }
+                                    }
+                                });
+                        });
+
+                    let apply = ui
+                        .add_enabled(dirty, egui::Button::new("Apply"))
+                        .on_hover_text("Apply selected skin in-game and in ESP");
+                    if apply.clicked() {
+                        if selected_kit == 0 {
+                            cfg.esp.skins.remove(item_index);
+                        } else {
+                            cfg.esp
+                                .skins
+                                .changer_paint_kits
+                                .insert(item_index, selected_kit);
+                            if let Some(skin) = skin_changer_db::find_skin(item_index, selected_kit) {
+                                cfg.esp
+                                    .skins
+                                    .weapon_overrides
+                                    .insert(item_index, skin.name.to_string());
+                            }
+                            cfg.esp.flags.skin = true;
+                        }
+                        state.pending_skin = None;
+                        changed = true;
+                    }
+                });
+                if dirty {
+                    ui.colored_label(NOTE_COLOR, "⚠ Pending selection — click Apply");
                 }
-                cfg.esp.flags.skin = true;
-            }
-            state.pending_skin = None;
-            changed = true;
-        }
-        if dirty {
-            ui.colored_label(NOTE_COLOR, "Pending — press Apply");
-        }
-    });
 
-    // ---- Custom ESP color ----
-    let effective_color = cfg
-        .esp
-        .skins
-        .custom_color_for(item_index)
-        .unwrap_or_else(|| {
-            selected_skin
-                .map(|s| s.rarity_color)
-                .unwrap_or(Color::WHITE)
-        });
-    let mut color_c32 = effective_color.to_color32();
-    ui.horizontal(|ui| {
-        ui.label("ESP color:");
-        if ui
-            .color_edit_button_srgba(&mut color_c32)
-            .on_hover_text("Custom color override for this weapon's skin in ESP")
-            .changed()
-        {
-            cfg.esp
-                .skins
-                .set_custom_color(item_index, Color::from_color32(color_c32));
-            changed = true;
-        }
-        if cfg.esp.skins.custom_color_for(item_index).is_some()
-            && ui.button("Reset color").clicked()
-        {
-            cfg.esp.skins.remove_custom_color(item_index);
-            changed = true;
-        }
-    });
-
-    // ---- Preview card ----
-    ui.add_space(8.0);
-    let fill = effective_color.to_color32();
-    let fg = contrast_text_for(fill);
-    egui::Frame::group(ui.style())
-        .fill(fill.gamma_multiply(0.25))
-        .inner_margin(egui::Margin::symmetric(10, 8))
-        .corner_radius(CornerRadius::same(6))
-        .stroke(Stroke::new(1.0_f32, fg.gamma_multiply(0.55)))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                egui::RichText::new(format!(
-                    "{} — {}",
-                    weapon_info(item_index).0,
-                    selected_skin_text
-                ))
-                .color(fg)
-                .strong()
-                .size(16.0),
-            );
-            let image_url = selected_skin.map(|s| s.image_url).unwrap_or("");
-            if !image_url.is_empty() && !state.skin_images.is_failed(image_url) {
-                state.skin_images.request(image_url);
-            }
-            state.skin_images.poll(ui.ctx());
-            ui.add_space(4.0);
-            if image_url.is_empty() {
-                ui.centered_and_justified(|ui| {
-                    ui.colored_label(fg, "Default skin");
+                // Custom ESP Color
+                let effective_color = cfg
+                    .esp
+                    .skins
+                    .custom_color_for(item_index)
+                    .unwrap_or_else(|| {
+                        selected_skin
+                            .map(|s| s.rarity_color)
+                            .unwrap_or(Color::WHITE)
+                    });
+                let mut color_c32 = effective_color.to_color32();
+                ui.horizontal(|ui| {
+                    ui.label("ESP color override:");
+                    if ui
+                        .color_edit_button_srgba(&mut color_c32)
+                        .on_hover_text("Custom color override for this weapon in ESP")
+                        .changed()
+                    {
+                        cfg.esp
+                            .skins
+                            .set_custom_color(item_index, Color::from_color32(color_c32));
+                        changed = true;
+                    }
+                    if cfg.esp.skins.custom_color_for(item_index).is_some()
+                        && ui.button("Reset").clicked()
+                    {
+                        cfg.esp.skins.remove_custom_color(item_index);
+                        changed = true;
+                    }
                 });
-            } else if let Some(texture) = state.skin_images.texture(image_url) {
-                let size = state.skin_images.size(image_url).unwrap_or([1, 1]);
-                let aspect = size[0] as f32 / size[1].max(1) as f32;
-                let max_width = (ui.available_width() - 12.0).max(80.0);
-                let height = 150.0_f32;
-                let width = (height * aspect).min(max_width);
-                let height = width / aspect.max(0.01);
-                ui.centered_and_justified(|ui| {
-                    ui.add(
-                        egui::Image::new((texture.id(), egui::vec2(width, height)))
-                            .fit_to_exact_size(egui::vec2(width, height)),
-                    );
-                });
-            } else if state.skin_images.is_failed(image_url) {
-                ui.centered_and_justified(|ui| {
-                    ui.colored_label(fg, "Image unavailable");
-                });
-            } else {
-                ui.centered_and_justified(|ui| {
-                    ui.add(egui::Spinner::new());
-                });
-            }
-            ui.add_space(4.0);
-            let mut details = match selected_skin {
-                Some(skin) if skin.paint_kit != 0 => format!(
-                    "In-game paint kit #{} | Wear {:.2} | Seed {}",
-                    skin.paint_kit, cfg.esp.skins.changer_wear, cfg.esp.skins.changer_seed
-                ),
-                _ => "Default (no in-game paint)".to_owned(),
-            };
-            if dirty {
-                details.push_str(" | Pending — press Apply");
-            }
-            ui.label(egui::RichText::new(details).color(fg));
-        });
 
-    ui.add_space(8.0);
+                ui.add_space(4.0);
 
-    // ---- Assigned skins table ----
-    let mut overrides: Vec<(i16, String)> = cfg
-        .esp
-        .skins
-        .weapon_overrides
-        .iter()
-        .map(|(idx, skin)| (*idx, skin.clone()))
-        .collect();
-    overrides.sort_by_key(|(idx, _)| *idx);
-    let filtered_overrides: Vec<(i16, String)> = overrides
-        .into_iter()
-        .filter(|(idx, skin)| {
-            if search.is_empty() {
-                return true;
-            }
-            weapon_info(*idx).0.to_lowercase().contains(&search)
-                || skin.to_lowercase().contains(&search)
-        })
-        .collect();
+                // Preview Card
+                let fill = effective_color.to_color32();
+                let fg = contrast_text_for(fill);
+                egui::Frame::group(ui.style())
+                    .fill(fill.gamma_multiply(0.20))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .corner_radius(CornerRadius::same(6))
+                    .stroke(Stroke::new(1.0_f32, fg.gamma_multiply(0.55)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Preview: {} — {}",
+                                weapon_info(item_index).0,
+                                selected_skin_text
+                            ))
+                            .color(fg)
+                            .strong()
+                            .size(14.0),
+                        );
+                        let image_url = selected_skin.map(|s| s.image_url).unwrap_or("");
+                        if !image_url.is_empty() && !state.skin_images.is_failed(image_url) {
+                            state.skin_images.request(image_url);
+                        }
+                        state.skin_images.poll(ui.ctx());
+                        ui.add_space(4.0);
+                        if image_url.is_empty() {
+                            ui.centered_and_justified(|ui| {
+                                ui.colored_label(fg, "Default skin image");
+                            });
+                        } else if let Some(texture) = state.skin_images.texture(image_url) {
+                            let size = state.skin_images.size(image_url).unwrap_or([1, 1]);
+                            let aspect = size[0] as f32 / size[1].max(1) as f32;
+                            let max_width = (ui.available_width() - 12.0).max(80.0);
+                            let height = 130.0_f32;
+                            let width = (height * aspect).min(max_width);
+                            let height = width / aspect.max(0.01);
+                            ui.centered_and_justified(|ui| {
+                                ui.add(
+                                    egui::Image::new((texture.id(), egui::vec2(width, height)))
+                                        .fit_to_exact_size(egui::vec2(width, height)),
+                                );
+                            });
+                        } else if state.skin_images.is_failed(image_url) {
+                            ui.centered_and_justified(|ui| {
+                                ui.colored_label(fg, "Image unavailable");
+                            });
+                        } else {
+                            ui.centered_and_justified(|ui| {
+                                ui.add(egui::Spinner::new());
+                            });
+                        }
+                    });
+            });
 
-    ui.horizontal(|ui| {
-        ui.label(format!("Assigned skins ({}):", filtered_overrides.len()));
-        if !filtered_overrides.is_empty() {
-            if state.confirm_clear_skins {
-                ui.colored_label(
-                    DANGER_COLOR,
-                    "Clear all assigned skins? This cannot be undone.",
-                );
-                if ui
-                    .button(egui::RichText::new("Confirm").color(DANGER_COLOR))
-                    .clicked()
-                {
-                    cfg.esp.skins.clear();
-                    cfg.esp.flags.skin = false;
-                    state.confirm_clear_skins = false;
-                    changed = true;
-                }
-                if ui.button("Cancel").clicked() {
-                    state.confirm_clear_skins = false;
-                }
-            } else if ui.button("Clear all").clicked() {
-                state.confirm_clear_skins = true;
-            }
-        }
-    });
+            ui.end_row();
 
-    if filtered_overrides.is_empty() {
-        ui.weak("No skin overrides assigned.");
-    } else {
-        egui::Grid::new("skin_overrides_grid")
-            .striped(true)
-            .min_col_width(0.0)
-            .show(ui, |ui| {
-                ui.strong("Weapon");
-                ui.strong("Skin");
-                ui.strong("Paint kit");
-                ui.strong("ESP color");
-                ui.label("");
-                ui.end_row();
-                let mut remove_index: Option<i16> = None;
-                for (idx, skin_name) in &filtered_overrides {
-                    let weapon_name = weapon_info(*idx).0;
-                    let custom_col = cfg.esp.skins.custom_color_for(*idx);
-                    let paint_kit = cfg
+            // Right Column: Assigned Skins Management Table
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let overrides: Vec<(i16, String)> = cfg
                         .esp
                         .skins
-                        .changer_paint_kits
-                        .get(idx)
-                        .copied()
-                        .unwrap_or(0);
-                    let db_entry = skin_changer_db::find_skin(*idx, paint_kit).or_else(|| {
-                        skin_changer_db::skins_for_weapon(*idx)
-                            .iter()
-                            .find(|s| s.name == *skin_name)
-                    });
-                    let effective_col = custom_col
-                        .or_else(|| db_entry.map(|s| s.rarity_color))
-                        .unwrap_or(Color::WHITE);
-                    let fill = effective_col.to_color32();
-                    let fg = contrast_text_for(fill);
+                        .weapon_overrides
+                        .iter()
+                        .map(|(idx, skin)| (*idx, skin.clone()))
+                        .collect();
+                    let search = state.skin_search.trim().to_lowercase();
+                    let filtered_overrides: Vec<(i16, String)> = overrides
+                        .into_iter()
+                        .filter(|(idx, skin)| {
+                            if search.is_empty() {
+                                return true;
+                            }
+                            weapon_info(*idx).0.to_lowercase().contains(&search)
+                                || skin.to_lowercase().contains(&search)
+                        })
+                        .collect();
 
-                    ui.label(weapon_name);
-                    ui.label(skin_name);
-                    ui.label(if paint_kit != 0 {
-                        format!("#{paint_kit}")
-                    } else {
-                        "—".to_owned()
+                    ui.strong(format!("Assigned Skins ({})", filtered_overrides.len()));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !filtered_overrides.is_empty() {
+                            if state.confirm_clear_skins {
+                                if ui.button(egui::RichText::new("Confirm Clear").color(DANGER_COLOR)).clicked() {
+                                    cfg.esp.skins.clear();
+                                    cfg.esp.flags.skin = false;
+                                    state.confirm_clear_skins = false;
+                                    changed = true;
+                                }
+                                if ui.button("Cancel").clicked() {
+                                    state.confirm_clear_skins = false;
+                                }
+                            } else if ui.button("Clear All").clicked() {
+                                state.confirm_clear_skins = true;
+                            }
+                        }
                     });
-                    let (swatch_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(24.0, 14.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(swatch_rect, CornerRadius::same(3), fill);
-                    ui.painter().rect_stroke(
-                        swatch_rect,
-                        CornerRadius::same(3),
-                        Stroke::new(1.0_f32, fg.gamma_multiply(0.55)),
-                        egui::StrokeKind::Inside,
-                    );
-                    if ui.small_button("Remove").clicked() {
-                        remove_index = Some(*idx);
-                    }
-                    ui.end_row();
-                }
-                if let Some(idx) = remove_index {
-                    cfg.esp.skins.remove(idx);
-                    changed = true;
+                });
+
+                ui.add_space(4.0);
+
+                let overrides: Vec<(i16, String)> = cfg
+                    .esp
+                    .skins
+                    .weapon_overrides
+                    .iter()
+                    .map(|(idx, skin)| (*idx, skin.clone()))
+                    .collect();
+                let search = state.skin_search.trim().to_lowercase();
+                let filtered_overrides: Vec<(i16, String)> = overrides
+                    .into_iter()
+                    .filter(|(idx, skin)| {
+                        if search.is_empty() {
+                            return true;
+                        }
+                        weapon_info(*idx).0.to_lowercase().contains(&search)
+                            || skin.to_lowercase().contains(&search)
+                    })
+                    .collect();
+
+                if filtered_overrides.is_empty() {
+                    ui.weak("No skin overrides assigned yet.");
+                } else {
+                    egui::ScrollArea::vertical().max_height(350.0).show(ui, |ui| {
+                        egui::Grid::new("skin_overrides_grid_pro")
+                            .striped(true)
+                            .spacing([10.0, 6.0])
+                            .show(ui, |ui| {
+                                ui.strong("Weapon");
+                                ui.strong("Skin");
+                                ui.strong("Kit");
+                                ui.strong("Color");
+                                ui.label("");
+                                ui.end_row();
+
+                                let mut remove_index: Option<i16> = None;
+                                for (idx, skin_name) in &filtered_overrides {
+                                    let weapon_name = weapon_info(*idx).0;
+                                    let custom_col = cfg.esp.skins.custom_color_for(*idx);
+                                    let paint_kit = cfg
+                                        .esp
+                                        .skins
+                                        .changer_paint_kits
+                                        .get(idx)
+                                        .copied()
+                                        .unwrap_or(0);
+                                    let db_entry = skin_changer_db::find_skin(*idx, paint_kit).or_else(|| {
+                                        skin_changer_db::skins_for_weapon(*idx)
+                                            .iter()
+                                            .find(|s| s.name == *skin_name)
+                                    });
+                                    let effective_col = custom_col
+                                        .or_else(|| db_entry.map(|s| s.rarity_color))
+                                        .unwrap_or(Color::WHITE);
+                                    let fill = effective_col.to_color32();
+                                    let fg = contrast_text_for(fill);
+
+                                    ui.label(weapon_name);
+                                    ui.label(skin_name);
+                                    ui.label(if paint_kit != 0 {
+                                        format!("#{paint_kit}")
+                                    } else {
+                                        "—".to_owned()
+                                    });
+                                    let (swatch_rect, _) =
+                                        ui.allocate_exact_size(egui::vec2(20.0, 12.0), egui::Sense::hover());
+                                    ui.painter()
+                                        .rect_filled(swatch_rect, CornerRadius::same(3), fill);
+                                    ui.painter().rect_stroke(
+                                        swatch_rect,
+                                        CornerRadius::same(3),
+                                        Stroke::new(1.0_f32, fg.gamma_multiply(0.55)),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    if ui.small_button("✕").clicked() {
+                                        remove_index = Some(*idx);
+                                    }
+                                    ui.end_row();
+                                }
+                                if let Some(idx) = remove_index {
+                                    cfg.esp.skins.remove(idx);
+                                    changed = true;
+                                }
+                            });
+                    });
                 }
             });
-    }
 
-    ui.add_space(6.0);
+            ui.end_row();
+        });
+
+    ui.add_space(8.0);
     ui.weak(
-        "Skins and in-game paint kits are saved together with the rest of the profile configuration.",
+        "Skins and in-game paint kits are saved automatically with profile configuration.",
     );
 
     changed
