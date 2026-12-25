@@ -3,22 +3,25 @@ use std::mem::{size_of, zeroed};
 use std::sync::OnceLock;
 
 use arrayvec::ArrayString;
-use bytemuck::{bytes_of_mut, Pod};
+use bytemuck::{bytes_of, bytes_of_mut, Pod};
 use windows::core::PCSTR;
-use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM};
+use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM, WAIT_EVENT};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, Process32FirstW, Process32NextW,
     MODULEENTRY32W, PROCESSENTRY32W, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
 use windows::Win32::System::Memory::{
-    VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS,
+    VirtualAllocEx, VirtualFreeEx, VirtualProtectEx, VirtualQueryEx, MEMORY_BASIC_INFORMATION,
+    MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_GUARD, PAGE_NOACCESS,
+    PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
 };
 use windows::Win32::System::ProcessStatus::{
     EnumProcessModulesEx, GetModuleInformation, LIST_MODULES_64BIT, MODULEINFO,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ,
+    CreateRemoteThread, GetExitCodeThread, OpenProcess, WaitForSingleObject, INFINITE,
+    PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
@@ -32,8 +35,17 @@ type NtReadVirtualMemoryFn = unsafe extern "system" fn(
     number_of_bytes_read: *mut usize,
 ) -> i32;
 
+type NtWriteVirtualMemoryFn = unsafe extern "system" fn(
+    process_handle: HANDLE,
+    base_address: *mut c_void,
+    buffer: *const c_void,
+    number_of_bytes_to_write: usize,
+    number_of_bytes_written: *mut usize,
+) -> i32;
+
 struct NtFunctions {
     read_virtual_memory: NtReadVirtualMemoryFn,
+    write_virtual_memory: NtWriteVirtualMemoryFn,
 }
 
 static NT_FUNCTIONS: OnceLock<Option<NtFunctions>> = OnceLock::new();
@@ -41,13 +53,18 @@ static NT_FUNCTIONS: OnceLock<Option<NtFunctions>> = OnceLock::new();
 fn nt_functions() -> Option<&'static NtFunctions> {
     NT_FUNCTIONS
         .get_or_init(|| unsafe {
-            let ntdll = GetModuleHandleA(PCSTR(b"ntdll.dll\0".as_ptr())).ok()?;
-            let read_proc = GetProcAddress(ntdll, PCSTR(b"NtReadVirtualMemory\0".as_ptr()))?;
+            let ntdll = GetModuleHandleA(PCSTR(c"ntdll.dll".as_ptr().cast())).ok()?;
+            let read_proc = GetProcAddress(ntdll, PCSTR(c"NtReadVirtualMemory".as_ptr().cast()))?;
+            let write_proc = GetProcAddress(ntdll, PCSTR(c"NtWriteVirtualMemory".as_ptr().cast()))?;
             Some(NtFunctions {
                 read_virtual_memory: std::mem::transmute::<
                     unsafe extern "system" fn() -> isize,
                     NtReadVirtualMemoryFn,
                 >(read_proc),
+                write_virtual_memory: std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    NtWriteVirtualMemoryFn,
+                >(write_proc),
             })
         })
         .as_ref()
@@ -116,7 +133,8 @@ impl Process {
     pub fn attach(process_name: &str) -> Result<Self, AttachError> {
         let pid = find_process_id_by_name(process_name).ok_or(AttachError::NotFound)?;
 
-        let access = PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_READ;
+        let access =
+            PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE;
 
         let handle = unsafe { OpenProcess(access, false, pid) }
             .map_err(|_| AttachError::InsufficientPermissions(pid))?;
@@ -212,6 +230,232 @@ impl Process {
         } else {
             None
         }
+    }
+
+    /// Writes raw bytes into target process memory via `NtWriteVirtualMemory`.
+    pub fn write_raw(&self, address: usize, buf: &[u8]) -> bool {
+        if address == 0 || buf.is_empty() {
+            return false;
+        }
+        let Some(handle) = self.raw_handle() else {
+            return false;
+        };
+        let Some(nt) = nt_functions() else {
+            return false;
+        };
+
+        let mut bytes_written: usize = 0;
+        let status = unsafe {
+            (nt.write_virtual_memory)(
+                handle,
+                address as *mut c_void,
+                buf.as_ptr() as *const c_void,
+                buf.len(),
+                &mut bytes_written,
+            )
+        };
+        status >= 0 && bytes_written == buf.len()
+    }
+
+    #[inline]
+    pub fn write_pod<T: Pod>(&self, address: usize, value: &T) -> bool {
+        self.write_raw(address, bytes_of(value))
+    }
+
+    /// Allocates `size` bytes of readable/writable memory inside the target process.
+    pub fn alloc(&self, size: usize) -> Option<usize> {
+        if size == 0 {
+            return None;
+        }
+        let handle = self.raw_handle()?;
+        let address =
+            unsafe { VirtualAllocEx(handle, None, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+        if address.is_null() {
+            None
+        } else {
+            Some(address as usize)
+        }
+    }
+
+    /// Releases memory previously allocated with [`Process::alloc`].
+    pub fn free(&self, address: usize) -> bool {
+        let Some(handle) = self.raw_handle() else {
+            return false;
+        };
+        if address == 0 {
+            return false;
+        }
+        unsafe { VirtualFreeEx(handle, address as *mut c_void, 0, MEM_RELEASE) }.is_ok()
+    }
+
+    /// Changes memory protection for a region in the target process.
+    pub fn protect(&self, address: usize, size: usize, new_protect: u32) -> Option<u32> {
+        let handle = self.raw_handle()?;
+        let mut old_protect = PAGE_PROTECTION_FLAGS(0);
+        let ok = unsafe {
+            VirtualProtectEx(
+                handle,
+                address as *const c_void,
+                size,
+                PAGE_PROTECTION_FLAGS(new_protect),
+                &mut old_protect,
+            )
+        };
+        if ok.is_ok() {
+            Some(old_protect.0)
+        } else {
+            None
+        }
+    }
+
+    /// Executes a function in the target process via CreateRemoteThread with a small shellcode stub.
+    /// The stub is: mov rcx, arg1; mov rdx, arg2; call func; ret
+    /// Returns Some(exit_code) on success, None on failure.
+    pub fn call_remote(&self, func_addr: usize, arg1: usize, arg2: usize) -> Option<u32> {
+        let handle = self.raw_handle()?;
+        if func_addr == 0 {
+            return None;
+        }
+
+        let mut stub = Vec::with_capacity(38);
+        stub.extend_from_slice(&[0x48, 0xB9]);
+        stub.extend_from_slice(&(arg1 as u64).to_le_bytes());
+        stub.extend_from_slice(&[0x48, 0xBA]);
+        stub.extend_from_slice(&(arg2 as u64).to_le_bytes());
+        stub.extend_from_slice(&[0x48, 0xB8]);
+        stub.extend_from_slice(&(func_addr as u64).to_le_bytes());
+        stub.extend_from_slice(&[0xFF, 0xD0, 0xC3]);
+
+        let stub_size = stub.len();
+        let remote_stub = unsafe {
+            VirtualAllocEx(
+                handle,
+                None,
+                stub_size,
+                MEM_COMMIT | MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            )
+        };
+        if remote_stub.is_null() {
+            return None;
+        }
+
+        let write_ok = self.write_raw(remote_stub as usize, &stub);
+        if !write_ok {
+            unsafe {
+                let _ = VirtualFreeEx(handle, remote_stub, 0, MEM_RELEASE);
+            }
+            return None;
+        }
+
+        let thread = unsafe {
+            CreateRemoteThread(
+                handle,
+                None,
+                0,
+                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void) -> u32>(
+                    remote_stub as usize,
+                )),
+                None,
+                0,
+                None,
+            )
+        };
+        let thread = match thread {
+            Ok(t) => t,
+            Err(_) => {
+                unsafe {
+                    let _ = VirtualFreeEx(handle, remote_stub, 0, MEM_RELEASE);
+                }
+                return None;
+            }
+        };
+
+        let wait_result = unsafe { WaitForSingleObject(thread, INFINITE) };
+        let mut exit_code: u32 = 0;
+        if wait_result == WAIT_EVENT(0) {
+            unsafe {
+                let _ = GetExitCodeThread(thread, &mut exit_code);
+            }
+        }
+
+        unsafe {
+            let _ = CloseHandle(thread);
+            let _ = VirtualFreeEx(handle, remote_stub, 0, MEM_RELEASE);
+        }
+
+        if wait_result == WAIT_EVENT(0) {
+            Some(exit_code)
+        } else {
+            None
+        }
+    }
+
+    /// Executes a single-argument function in the target process.
+    /// Stub: mov rcx, arg1; mov rax, func; call rax; ret
+    pub fn call_remote_1(&self, func_addr: usize, arg1: usize) -> Option<u32> {
+        let handle = self.raw_handle()?;
+        if func_addr == 0 {
+            return None;
+        }
+
+        let mut stub = Vec::with_capacity(28);
+        stub.extend_from_slice(&[0x48, 0xB9]);
+        stub.extend_from_slice(&(arg1 as u64).to_le_bytes());
+        stub.extend_from_slice(&[0x48, 0xB8]);
+        stub.extend_from_slice(&(func_addr as u64).to_le_bytes());
+        stub.extend_from_slice(&[0xFF, 0xD0, 0xC3]);
+
+        let stub_size = stub.len();
+        let remote_stub = unsafe {
+            VirtualAllocEx(
+                handle,
+                None,
+                stub_size,
+                MEM_COMMIT | MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            )
+        };
+        if remote_stub.is_null() {
+            return None;
+        }
+
+        if !self.write_raw(remote_stub as usize, &stub) {
+            unsafe { let _ = VirtualFreeEx(handle, remote_stub, 0, MEM_RELEASE); }
+            return None;
+        }
+
+        let thread = match unsafe {
+            CreateRemoteThread(
+                handle,
+                None,
+                0,
+                Some(std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void) -> u32>(
+                    remote_stub as usize,
+                )),
+                None,
+                0,
+                None,
+            )
+        } {
+            Ok(t) => t,
+            Err(_) => {
+                unsafe { let _ = VirtualFreeEx(handle, remote_stub, 0, MEM_RELEASE); }
+                return None;
+            }
+        };
+
+        let wait_result = unsafe { WaitForSingleObject(thread, INFINITE) };
+        let mut exit_code: u32 = 0;
+        if wait_result == WAIT_EVENT(0) {
+            unsafe { let _ = GetExitCodeThread(thread, &mut exit_code); }
+        }
+        unsafe {
+            let _ = CloseHandle(thread);
+            let _ = VirtualFreeEx(handle, remote_stub, 0, MEM_RELEASE);
+        }
+
+        if wait_result == WAIT_EVENT(0) { Some(exit_code) } else { None }
     }
 
     #[inline]

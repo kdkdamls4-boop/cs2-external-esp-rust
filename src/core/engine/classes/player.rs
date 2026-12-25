@@ -41,6 +41,8 @@ pub struct Player {
 
     pub weapon: WeaponInfo,
     pub pawn_handle: u32,
+    /// Resolved address of the player pawn entity (0 when unavailable).
+    pub pawn: usize,
     pub observer_services: ObserverServices,
 
     pub bones: [Vec3; 30],
@@ -70,6 +72,7 @@ impl Default for Player {
             steam_id: 0,
             weapon: WeaponInfo::default(),
             pawn_handle: 0,
+            pawn: 0,
             observer_services: ObserverServices::default(),
             bones: [Vec3::ZERO; 30],
             has_bones: false,
@@ -142,6 +145,7 @@ impl Player {
             health,
             alive,
             pawn_handle,
+            pawn,
             observer_services,
             ..Self::default()
         };
@@ -187,12 +191,8 @@ impl Player {
             .read_bool(pawn + offsets::pawn::m_bIsScoped)
             .unwrap_or(false);
 
-        if let Some(bones) = read_skeleton(process, pawn) {
-            player.bones = bones;
-            player.has_bones = true;
-        } else {
-            return None;
-        }
+        player.bones = read_skeleton(process, pawn)?;
+        player.has_bones = true;
 
         let weapon_services = process.read_ptr(pawn + offsets::pawn::m_pWeaponServices)?;
         if weapon_services == 0 {

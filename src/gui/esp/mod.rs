@@ -5,12 +5,15 @@ use egui::{
 };
 
 use crate::config::Config;
+use crate::config::SkinDisplayFormat;
 use crate::core::engine::bones::{BoneId, BONE_CONNECTIONS};
 use crate::core::engine::cache::Snapshot;
 use crate::core::engine::classes::bomb::BombState;
 use crate::core::engine::classes::observer::ObserverMode;
 use crate::core::engine::classes::player::Player;
-use crate::core::engine::types::{Vec2, Vec3, ViewMatrix};
+use crate::core::engine::skin_changer_db;
+use crate::core::engine::skins::skins_for_weapon;
+use crate::core::engine::types::{Color, Vec2, Vec3, ViewMatrix};
 use crate::core::engine::weapons::{ui_icons, weapon_icons};
 
 #[derive(Default)]
@@ -36,6 +39,14 @@ impl EspState {
         let screen = Vec2::new(screen_rect.width(), screen_rect.height());
         let painter = ctx.layer_painter(LayerId::background());
         let time_secs = ctx.input(|i| i.time) as f32;
+
+        if cfg.combat.enabled && cfg.combat.aimbot && cfg.combat.aim_show_fov {
+            painter.circle_stroke(
+                screen_rect.center(),
+                cfg.combat.aim_fov,
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 90)),
+            );
+        }
 
         let local = &snapshot.local;
 
@@ -384,13 +395,48 @@ fn render_player_flags(
     }
 
     let skin = cfg.esp.skins.skin_for(player.weapon.item_index);
-    let show_icon = cfg.esp.flags.weapon;
-    let show_name = cfg.esp.flags.skin && skin.is_some();
+    let custom_color = cfg.esp.skins.custom_color_for(player.weapon.item_index);
+
+    let show_icon = match cfg.esp.skin_display_format {
+        SkinDisplayFormat::IconOnly | SkinDisplayFormat::IconAndName => cfg.esp.flags.weapon,
+        SkinDisplayFormat::NameOnly => false,
+    };
+    let show_name = match cfg.esp.skin_display_format {
+        SkinDisplayFormat::NameOnly | SkinDisplayFormat::IconAndName => {
+            cfg.esp.flags.skin && skin.is_some()
+        }
+        SkinDisplayFormat::IconOnly => false,
+    };
 
     if show_icon || show_name {
         let icon_y = bottom.y + 24.0;
         let name_y = icon_y + 20.0;
-        let color = skin.map(skin_color).unwrap_or(Color32::WHITE);
+        let (skin_label, color) = match skin {
+            Some(s) => {
+                let entry_color = cfg
+                    .esp
+                    .skins
+                    .changer_paint_kits
+                    .get(&player.weapon.item_index)
+                    .and_then(|&kit| skin_changer_db::find_skin(player.weapon.item_index, kit))
+                    .or_else(|| {
+                        skin_changer_db::skins_for_weapon(player.weapon.item_index)
+                            .iter()
+                            .find(|e| e.name == s)
+                    })
+                    .map(|e| e.rarity_color)
+                    .or_else(|| {
+                        skins_for_weapon(player.weapon.item_index)
+                            .iter()
+                            .find(|e| e.name == s)
+                            .map(|e| e.rarity_color)
+                    })
+                    .unwrap_or_else(|| Color::from_color32(skin_color(s)));
+                let effective = custom_color.unwrap_or(entry_color);
+                (s, effective.to_color32())
+            }
+            None => ("", Color32::WHITE),
+        };
 
         if show_icon {
             painter.text(
@@ -403,10 +449,21 @@ fn render_player_flags(
         }
 
         if show_name {
+            // Draw with a dark outline/shadow for contrast on bright colors.
+            let shadow = Color32::from_black_alpha(180);
+            for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                painter.text(
+                    egui::pos2(center_x + dx, name_y + dy),
+                    Align2::CENTER_TOP,
+                    skin_label,
+                    mono_font.clone(),
+                    shadow,
+                );
+            }
             painter.text(
                 egui::pos2(center_x, name_y),
                 Align2::CENTER_TOP,
-                skin.unwrap(),
+                skin_label,
                 mono_font.clone(),
                 color,
             );

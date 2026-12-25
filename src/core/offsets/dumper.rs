@@ -1,7 +1,7 @@
 use tracing::{debug, error, info};
 
 use crate::core::memory::{Process, ProcessModule};
-use crate::core::offsets::{pattern, set_dynamic, signatures, DynamicOffsets};
+use crate::core::offsets::{pattern, set_dynamic, signatures, skin_signatures, DynamicOffsets};
 
 const MAX_BLOCK_SIZE: usize = 0x10_0000; // 1 MiB
 const FALLBACK_SCAN_SPAN: usize = 0x400_0000; // 64 MiB
@@ -11,6 +11,9 @@ struct SigSpec<'a> {
     pattern: Vec<Option<u8>>,
     disp_offset: usize,
     instr_len: usize,
+    /// If true, the pattern matches the function prologue and the result is the match address itself
+    /// (no RIP-relative decode needed).
+    is_prologue: bool,
 }
 
 fn scan_module_signatures(
@@ -42,13 +45,18 @@ fn scan_module_signatures(
                         continue;
                     }
                     if let Some(m) = pattern::scan_bytes(slice, &spec.pattern) {
-                        if let Some(abs_target) = pattern::resolve_rip_relative_abs(
-                            addr,
-                            slice,
-                            m,
-                            spec.disp_offset,
-                            spec.instr_len,
-                        ) {
+                        let abs_target = if spec.is_prologue {
+                            Some(addr + m)
+                        } else {
+                            pattern::resolve_rip_relative_abs(
+                                addr,
+                                slice,
+                                m,
+                                spec.disp_offset,
+                                spec.instr_len,
+                            )
+                        };
+                        if let Some(abs_target) = abs_target {
                             if let Some(rva) = abs_target.checked_sub(module.base) {
                                 results[idx] = Some(rva);
                                 remaining -= 1;
@@ -76,36 +84,77 @@ pub fn init(process: &Process, client: ProcessModule, engine: ProcessModule) -> 
             pattern: pattern::parse_ida_pattern(signatures::VIEW_MATRIX)?,
             disp_offset: 3,
             instr_len: 7,
+            is_prologue: false,
         },
         SigSpec {
             name: "globalVars",
             pattern: pattern::parse_ida_pattern(signatures::GLOBAL_VARS)?,
             disp_offset: 3,
             instr_len: 7,
+            is_prologue: false,
         },
         SigSpec {
             name: "entityList",
             pattern: pattern::parse_ida_pattern(signatures::ENTITY_LIST)?,
             disp_offset: 3,
             instr_len: 7,
+            is_prologue: false,
         },
         SigSpec {
             name: "localPlayerController",
             pattern: pattern::parse_ida_pattern(signatures::LOCAL_PLAYER_CONTROLLER)?,
             disp_offset: 3,
             instr_len: 7,
+            is_prologue: false,
         },
         SigSpec {
             name: "plantedC4",
             pattern: pattern::parse_ida_pattern(signatures::PLANTED_C4)?,
             disp_offset: 3,
             instr_len: 7,
+            is_prologue: false,
         },
         SigSpec {
             name: "weaponC4",
             pattern: pattern::parse_ida_pattern(signatures::WEAPON_C4)?,
             disp_offset: 3,
             instr_len: 7,
+            is_prologue: false,
+        },
+        SigSpec {
+            name: "applyEconCustomization",
+            pattern: pattern::parse_ida_pattern(skin_signatures::APPLY_ECON_CUSTOMIZATION)?,
+            disp_offset: 0,
+            instr_len: 0,
+            is_prologue: true,
+        },
+        SigSpec {
+            name: "regenerateWeaponSkin",
+            pattern: pattern::parse_ida_pattern(skin_signatures::REGENERATE_WEAPON_SKIN)?,
+            disp_offset: 0,
+            instr_len: 0,
+            is_prologue: true,
+        },
+        SigSpec {
+            name: "setModel",
+            pattern: pattern::parse_ida_pattern(skin_signatures::SET_MODEL)?,
+            disp_offset: 0,
+            instr_len: 0,
+            is_prologue: true,
+        },
+        SigSpec {
+            name: "createWeaponComposite",
+            pattern: pattern::parse_ida_pattern(skin_signatures::CREATE_WEAPON_COMPOSITE)?,
+            disp_offset: 0,
+            instr_len: 0,
+            is_prologue: true,
+        },
+        SigSpec {
+            name: "itemHasCustomVisuals",
+            pattern: pattern::parse_ida_pattern(skin_signatures::ITEM_HAS_CUSTOM_VISUALS)?,
+            disp_offset: 0,
+            instr_len: 0,
+            is_prologue: true,
         },
     ];
 
@@ -141,12 +190,19 @@ pub fn init(process: &Process, client: ProcessModule, engine: ProcessModule) -> 
         pattern: pattern::parse_ida_pattern(signatures::BUILD_NUMBER)?,
         disp_offset: 2,
         instr_len: 6,
+        is_prologue: false,
     }];
     let engine_res = scan_module_signatures(process, engine, &engine_specs);
     let build_number = engine_res[0].ok_or_else(|| {
         error!("Could not find offset for 'buildNumber'");
         anyhow::anyhow!("Missing required offset: buildNumber")
     })?;
+
+    let apply_econ_customization = client_res[6].unwrap_or(0);
+    let regenerate_weapon_skin = client_res[7].unwrap_or(0);
+    let set_model = client_res[8].unwrap_or(0);
+    let create_weapon_composite = client_res[9].unwrap_or(0);
+    let item_has_custom_visuals = client_res[10].unwrap_or(0);
 
     let dyn_offsets = DynamicOffsets {
         entity_list,
@@ -156,6 +212,11 @@ pub fn init(process: &Process, client: ProcessModule, engine: ProcessModule) -> 
         planted_c4,
         weapon_c4,
         build_number,
+        apply_econ_customization,
+        regenerate_weapon_skin,
+        set_model,
+        create_weapon_composite,
+        item_has_custom_visuals,
     };
 
     let _ = set_dynamic(dyn_offsets);
